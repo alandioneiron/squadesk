@@ -12,6 +12,7 @@ Para o Tech Lead, que delega às mesas, e para o usuário que quer entender o qu
 - **Papel temporário:** uma tarefa "Papel: tarefa" com papel fora da equipe abre uma mesa na hora, com o nome desse papel. Ela some quando o agente termina.
 - **Resumo do dia:** `/sala resumo` mostra, por papel, as tarefas, o tempo e os tokens do dia neste chat. O texto sai em Markdown, pronto para colar no log de alterações.
 - **Painel web:** `/sala painel` mostra os links do painel, que reúne as salas de todos os chats da máquina. Tem três modos: Lista (padrão), Mosaico (várias telas ao mesmo tempo, com borda laranja em quem aguarda você) e TV (um chat por vez, troca sozinho e para em quem aguarda você). A porta padrão é 8787.
+- **Religar o painel no Windows:** pelo Explorer, com `explorer.exe "%USERPROFILE%\.claude\sala-agentes\start-painel.vbs"` ou dois cliques nesse arquivo. Nunca rode `node server.mjs` nem o `.vbs` direto do terminal de um chat: o processo fica preso ao app Claude Desktop e cai quando o app fecha ou se atualiza.
 
 ## 2. O guia automático
 

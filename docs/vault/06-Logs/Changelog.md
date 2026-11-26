@@ -8,6 +8,10 @@ Segue SemVer. As notas de release saem daqui. As versões anteriores a 0.6.0 for
 ## Não lançado
 - (nada)
 
+## 0.8.1 - 2026-11-26
+- Correção (ADR-0009): no Windows, o instalador liga o painel pelo Explorer, com o `start-painel.vbs`. Antes, rodado de dentro do app Claude Desktop, o painel caía quando o app fechava ou se atualizava, e o link parava de abrir. Se o Explorer falhar, o instalador liga direto e avisa como religar.
+- O `publicar.mjs`, o manual (5.12 e 10) e a referência da skill dizem como religar o painel: dois cliques no `start-painel.vbs`.
+
 ## 0.8.0 - 2026-11-17
 - A mesa mostra o modelo em uso (ADR-0008):
   - cada mesa mostra o modelo em uso, informado pelo Claude Code a cada resposta; trocar o modelo do chat (`/model`) troca a mesa do Tech Lead, e com o `opusplan` ela alterna entre Opus e Sonnet;

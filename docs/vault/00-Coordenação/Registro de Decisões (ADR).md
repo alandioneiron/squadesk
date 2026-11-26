@@ -7,7 +7,7 @@ Toda decisão de arquitetura ou tecnologia ganha uma entrada. Crie o ADR a parti
 
 As decisões 0002 a 0006 foram tomadas antes de o vault existir. Elas foram registradas aqui em 2026-11-03, com a data em que passaram a valer.
 
-Próximo número: **ADR-0009**
+Próximo número: **ADR-0010**
 
 | ADR | Data | Decisão | Status |
 |---|---|---|---|
@@ -19,6 +19,7 @@ Próximo número: **ADR-0009**
 | ADR-0006 | 2026-10-08 | Painel web com chave por porta e edição de mesas só pelo próprio PC | Aceito |
 | ADR-0007 | 2026-11-11 | Tokens separados em campos novos; o total e a sua regra não mudam | Aceito |
 | ADR-0008 | 2026-11-17 | A mesa mostra o modelo em uso, lido do motor a cada passo; sem mesa a mais para o modelo forte | Aceito |
+| ADR-0009 | 2026-11-26 | No Windows, o instalador liga o painel pelo Explorer, fora do job de quem o rodou | Aceito |
 
 ## ADR-0001 - Adotar o método tech-lead-vault
 - **Data:** 2026-11-03
@@ -119,3 +120,16 @@ Próximo número: **ADR-0009**
   - chats abertos antes da 0.8.0 só dividem por modelo os turnos novos.
 
   Contrato em `plugin/web/SNAPSHOT.md`.
+
+## ADR-0009 - Ligar o painel pelo Explorer no Windows
+- **Data:** 2026-11-26
+- **Status:** Aceito
+- **Contexto:** o link do painel parou de abrir. O painel tinha sido religado de dentro de um chat do app Claude Desktop e, em 2026-11-25, caiu junto com a atualização automática do app. No Windows, todo processo aberto de dentro do app fica no job dele (`IsProcessInJob` = True) e morre quando o app fecha. O `spawn` do Node com `detached: true` não tira o processo do job. O instalador ligava o painel assim, e quem o roda pela skill está dentro do app.
+- **Decisão:** no Windows, o instalador liga o painel pedindo ao Explorer que abra o `start-painel.vbs`, o mesmo arquivo da pasta Inicializar. O processo nasce do shell do Windows, fora do job. O Explorer não devolve o PID: o instalador espera o `/health` e acha o PID pela porta para o `painel.pid`. Se o Explorer falhar, liga direto e avisa como religar. Em modo de teste, o `.vbs` aponta a pasta pessoal para a de teste.
+- **Alternativas:**
+  - `Win32_Process.Create` (WMI): também nasce fora do job, mas não herda o ambiente e depende do WMI;
+  - tarefa agendada: cria uma configuração persistente na conta só para ligar um processo;
+  - `CREATE_BREAKAWAY_FROM_JOB`: o Node não expõe, e falha quando o job não permite.
+- **Consequências:**
+  - quem religa o painel à mão no Windows deve usar o Explorer (dois cliques no `.vbs`), não o terminal de um chat. O manual e o `publicar.mjs` dizem isso;
+  - no macOS e no Linux nada muda: o `detached` já cria uma sessão própria.

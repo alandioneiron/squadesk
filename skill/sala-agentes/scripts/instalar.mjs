@@ -752,6 +752,33 @@ async function pararPainel(porta, host) {
   return { parou: true }
 }
 
+/**
+ * Windows: sobe o painel pelo Explorer, com o start-painel.vbs (o mesmo da pasta Inicializar). Assim o processo nasce
+ * do shell do Windows, fora do job de quem rodou o instalador: rodando dentro do app Claude Desktop, o painel subido
+ * direto pelo Node cai junto quando o app fecha ou se atualiza. O Explorer volta na hora e não diz o PID; quem espera
+ * o /health é o subirEEsperar. Devolve false se nem deu para pedir ao Explorer.
+ */
+function subirPainelPeloExplorer() {
+  try {
+    const vbs = bytesVbs(textoVbs())
+    if (!existe(VBS_LOCAL) || !fs.readFileSync(VBS_LOCAL).equals(vbs)) gravar(VBS_LOCAL, vbs)
+  } catch {
+    return false
+  }
+  // O explorer.exe sai com código 1 mesmo quando abre o arquivo: só o erro de não conseguir rodá-lo conta.
+  const r = spawnSync('explorer.exe', [VBS_LOCAL], { timeout: 15000, windowsHide: true })
+  return !r.error
+}
+
+/** Depois de o painel subir pelo Explorer, acha o PID dele pela porta e grava no painel.pid. */
+function gravarPidPelaPorta(porta) {
+  const pid = pidsDaPorta(porta).find((p) => ehOPainelInstalado(p))
+  if (!pid) return
+  try {
+    gravar(PID_FILE, `${pid}\n`)
+  } catch {}
+}
+
 function subirPainel(servidor) {
   const env = { ...process.env }
   delete env.SALA_PORT // o web.json é quem manda na porta; o /health olha a mesma porta
@@ -775,8 +802,18 @@ function subirPainel(servidor) {
   return () => erro
 }
 
-/** Sobe o painel e espera o /health (até 10 s). Devolve { subiu, erro }. */
+/**
+ * Sobe o painel e espera o /health (até 10 s). Devolve { subiu, erro }.
+ * No Windows tenta primeiro pelo Explorer (ver subirPainelPeloExplorer); se não responder, sobe direto pelo Node e avisa.
+ */
 async function subirEEsperar(servidor, porta, host) {
+  if (IS_WIN && servidor === SERVER_DEST) {
+    if (subirPainelPeloExplorer() && (await esperarSaude(porta, host, 10))) {
+      gravarPidPelaPorta(porta)
+      return { subiu: true, erro: null }
+    }
+    aviso('Não consegui subir o painel pelo Explorer; vou subir direto. Se você rodou o instalador de dentro do app Claude Desktop, o painel pode cair quando o app fechar ou se atualizar: para religar, dê dois cliques no start-painel.vbs.')
+  }
   const erroDoFilho = subirPainel(servidor)
   const subiu = await esperarSaude(porta, host, 10)
   if (!subiu) apagarPidGravado() // o processo que subimos não ficou de pé: o PID gravado não vale
@@ -793,6 +830,14 @@ function textoVbs() {
     'Set sh = CreateObject("WScript.Shell")',
     'node = "node"',
     `If fso.FileExists("${aspas(process.execPath)}") Then node = """${aspas(process.execPath)}"""`,
+    // Modo de teste (SALA_HOME): o painel aberto pelo Explorer não herda o ambiente do instalador; aponta a pasta
+    // pessoal para a de teste, senão ele usaria o web.json e os retratos da conta real.
+    ...(TESTE
+      ? [
+          `sh.Environment("Process")("USERPROFILE") = "${aspas(HOME)}"`,
+          `sh.Environment("Process")("HOME") = "${aspas(HOME)}"`,
+        ]
+      : []),
     `sh.Run node & " ""${aspas(SERVER_DEST)}""", 0, False`,
   ]
   return linhas.join('\r\n') + '\r\n'

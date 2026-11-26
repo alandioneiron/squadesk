@@ -5,6 +5,27 @@ tags: [log]
 
 Mais recente primeiro. Use o [[Template - Log Diário]]. Seja honesto: registre falhas e resultados parciais.
 
+## 2026-11-26 - 0.8.1: o painel não cai mais com a atualização do app
+**Agente:** Tech Lead (Opus), QA E2E (Sonnet)
+**O quê:**
+- no Windows, o instalador liga o painel pelo Explorer (`start-painel.vbs`), fora do job de quem o rodou;
+- se o Explorer falhar, liga direto e avisa;
+- o PID vem da porta para o `painel.pid`;
+- o `.vbs` de teste aponta para a pasta de teste;
+- o `publicar.mjs`, o manual e a referência da skill dizem como religar;
+- ADR-0009.
+
+Ver [[Tarefa - Painel fora do app]].
+**Por quê:** o link do painel parou de abrir. O painel tinha sido religado de dentro de um chat em 2026-11-17 e caiu em 2026-11-25, às 20:54, junto com a atualização automática do app Claude Desktop (evento 1002 do `node.exe` no mesmo segundo).
+**Resultado:**
+- Prova com `IsProcessInJob`: o shell do chat e um `node` aberto dele estão num job; o painel aberto pelo Explorer, não.
+- O painel real foi religado pelo Explorer, e o link pela rede voltou (200, 15 chats).
+- QA E2E numa conta de teste, 7 de 7: o painel ficou fora do job, o `painel.pid` bateu, a atualização não criou um segundo painel, o `--parar-painel` limpou tudo, e a conta real e a 8787 ficaram intactas.
+- `claude plugin validate` passou; `claude plugin test` deu 29 de 29; o instalador `--simular` funcionou.
+- Falta ver um painel sobreviver a uma atualização real do app: só dá para confirmar na próxima atualização.
+**Docs atualizados:** `docs/MANUAL.md` (5.12 e 10), `skill/sala-agentes/references/uso-da-sala.md`, [[Registro de Decisões (ADR)]], [[Arquitetura]], [[Changelog]], [[Roteiro]], [[Último Agente - Handoff]]
+**Próximo:** ver o handoff.
+
 ## 2026-11-17 - 0.8.0: a mesa mostra o modelo em uso e os tokens por modelo
 **Agente:** Tech Lead (Opus), Dev Plugin (Sonnet), Dev Painel Web (Sonnet), QA (Haiku)
 **O quê:**

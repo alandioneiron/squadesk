@@ -88,5 +88,6 @@ console.log(`\nPublicado v${version} em ${DEST}: ${changed.length} arquivo(s) al
 for (const rel of changed) console.log(`  ~ ${rel}`)
 console.log('Os chats abertos recarregam a sala em alguns segundos.')
 if (changed.some(rel => rel.startsWith('web'))) {
-  console.log('O painel web mudou: reinicie o servidor (encerre o node do server.mjs e rode o start-painel.vbs).')
+  console.log('O painel web mudou: reinicie o servidor (encerre o node do server.mjs e abra o start-painel.vbs pelo Explorer, com dois cliques).')
+  console.log('Não abra o painel pelo terminal de um chat do Claude: ele vira filho do app e cai quando o app fecha ou se atualiza.')
 }

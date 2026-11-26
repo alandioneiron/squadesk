@@ -15,7 +15,7 @@ O caminho dos dados, desenhado, está no `docs/MANUAL.md`, seção 1. A tabela d
   - `hooks/live.ts`: retrato do chat para o painel e resumo do dia.
   - `hooks/guide.ts`: guia de delegação que o hook `prompt.context` põe no começo de cada conversa.
 - **Contrato do estado:** `plugin/types/index.d.ts`.
-- **Painel web** (`plugin/web/server.mjs`): Node puro, sem dependências, na porta 8787 por padrão. Lê os retratos e mostra os chats nos modos Lista, Mosaico e TV.
+- **Painel web** (`plugin/web/server.mjs`): Node puro, sem dependências, na porta 8787 por padrão. Lê os retratos e mostra os chats nos modos Lista, Mosaico e TV. No Windows, o instalador o liga pelo Explorer (`start-painel.vbs`), para ele não ficar preso ao app de onde o instalador rodou (ADR-0009).
 - **Skill de instalação** (`skill/sala-agentes/`): faz as perguntas iniciais (quantas mesas e o segmento de cada uma) e roda o `scripts/instalar.mjs`.
 - **Scripts de desenvolvimento** (`scripts/`):
   - `publicar.mjs`: publica na cópia instalada;

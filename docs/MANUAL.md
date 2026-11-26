@@ -420,6 +420,8 @@ node ~/.claude/mods/sala-agentes/web/server.mjs
 ```
 No Windows (PowerShell), `node "$HOME\.claude\mods\sala-agentes\web\server.mjs"`. Pelo instalador, é a opção `--painel`. Se o painel já estiver no ar, a segunda cópia sai sozinha.
 
+**No Windows, ligue pelo Explorer quando puder:** dê dois cliques em `~/.claude/sala-agentes/start-painel.vbs`, que o instalador cria. Um painel ligado pelo terminal fica preso a esse terminal. Se for o terminal de um chat do app Claude Desktop, o painel cai quando o app fecha ou se atualiza. Desde a 0.8.1, o instalador já liga o painel pelo Explorer.
+
 **O link de acesso:**
 - Na primeira vez, o painel cria `~/.claude/sala-agentes/web.json` com a porta, uma **chave** aleatória e os links prontos (campo `urls`): um para cada endereço de rede da máquina (só o `localhost` quando `host` é `127.0.0.1`; só aquele IP quando `host` é um IP específico).
 - Os links também aparecem em `/sala painel` e no botão "Copiar link do painel".
@@ -587,6 +589,7 @@ node skill/sala-agentes/scripts/instalar.mjs --desinstalar
 | `/sala painel` diz que o painel não está ligado | Ligue o servidor (5.12). O `web.json` só aparece depois da primeira execução |
 | O painel não abre em outro aparelho | Use o IP da rede local, e não o `localhost`. Libere o Node no firewall. Confira se `host` não está `127.0.0.1` |
 | "Acesso negado" no painel | Abra o link completo, com `?t=<chave>` |
+| O link parou de abrir de repente, e a chave está certa | O painel foi desligado. Uma causa comum no Windows: ele foi ligado pelo terminal do app Claude Desktop e caiu numa atualização do app. Religue com dois cliques em `~/.claude/sala-agentes/start-painel.vbs` (5.12) |
 | Porta 8787 ocupada | Mude `port` no `web.json` e reinicie, ou instale com `--porta N` |
 | Sem som no aviso de aprovação | O som só existe no Windows; a notificação aparece em todos os sistemas |
 
