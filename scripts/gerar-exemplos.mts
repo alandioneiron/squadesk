@@ -11,7 +11,7 @@ const HOOKS = join(ROOT, 'plugin', 'hooks')
 
 // O Node exige a extensão nos imports e o Claude Code não: copia os hooks com "./x.ts".
 const tmp = mkdtempSync(join(tmpdir(), 'sala-exemplos-'))
-for (const file of ['room.ts', 'team.ts', 'live.ts'])
+for (const file of ['room.ts', 'team.ts', 'live.ts', 'order.ts'])
   writeFileSync(join(tmp, file), readFileSync(join(HOOKS, file), 'utf8').replace(/from '\.\/(\w+)'/g, "from './$1.ts'"))
 const room = await import(pathToFileURL(join(tmp, 'room.ts')).href)
 const team = await import(pathToFileURL(join(tmp, 'team.ts')).href)
@@ -35,6 +35,10 @@ type Chat = {
   /** Resumo do dia do Tech Lead por modelo (soma = 180 mil). */
   dayLead?: Record<string, number>
   ended?: boolean
+  /** Como está o líder; padrão: delegando. */
+  leadActivity?: string
+  /** Tarefas do pedido atual. Ausente: imita um retrato anterior à 0.9.0. */
+  order?: { start: number; cut: number; tasks: ReturnType<typeof task>[] }
   /** Há quantos ms o chat foi gravado pela última vez. */
   age?: number
 }
@@ -53,17 +57,37 @@ const row = (
   id, role, roleName, model, activity, detail, task, born, since: now, tokens, ...tokSplit(tokens), taskStart: now - born * 60_000, trail,
 })
 
+// Instante `min` minutos atrás.
+const ago = (min: number) => Math.round(now - min * 60_000)
+
+// Uma tarefa do pedido: começo e fim em minutos atrás (fim null = em curso).
+const task = (
+  agent: string, role: string, roleName: string, lane: number, model: string, label: string,
+  from: number, to: number | null, tokens: number, extra: { waits?: number[][]; away?: number[][]; aborted?: boolean } = {},
+) => {
+  const spans = (list: number[][] = []) => list.map(([a, b]) => [ago(a!), b === 0 ? 0 : ago(b!)])
+  return {
+    agent, role, roleName, lane, model, label, start: ago(from), end: to === null ? 0 : ago(to), tokens,
+    waits: spans(extra.waits),
+    ...(extra.away ? { away: spans(extra.away) } : {}),
+    ...(extra.aborted ? { aborted: true } : {}),
+  }
+}
+const leadTask = (model: string, from: number, to: number | null, tokens: number, away: number[][] = []) =>
+  task(LEAD, LEAD, '', 1, model, '', from, to, tokens, { away })
+
 type ByModel = Record<string, number>
 const sum = (o: ByModel) => Object.values(o).reduce((a, b) => a + b, 0)
 
 function snapshot(c: Chat) {
   const leadModel = Object.keys(c.leadByModel ?? {})[0] ?? ''
   let agents: Record<string, unknown> = {
-    [LEAD]: { ...room.emptyLead(), ...(leadModel ? { model: leadModel } : {}), activity: 'delegando', detail: c.leadDetail, since: now, tokens: 150_000, ...tokSplit(150_000), taskStart: now - 600_000 },
+    [LEAD]: { ...room.emptyLead(), ...(leadModel ? { model: leadModel } : {}), activity: c.leadActivity ?? 'delegando', detail: c.leadDetail, since: now, tokens: 150_000, ...tokSplit(150_000), taskStart: now - 600_000 },
   }
   for (const r of c.rows) agents = team.seatAgent(agents, r)
   const s = live.buildSnapshot({
     id: c.id, title: c.title, project: c.project, cwd: `C:\\projetos\\${c.project}`,
+    order: c.order,
     startedAt: now - 3_600_000, now: now - (c.age ?? 0), ended: c.ended ?? false, version: 'exemplo',
     team: team.defaultTeam(), agents, log: [{ at: now - 90_000, text: c.log }],
     daily: {
@@ -74,6 +98,8 @@ function snapshot(c: Chat) {
       ],
     },
   })
+  // Retrato anterior à 0.9.0: sem o andamento, sem o desenho estreito e sem as áreas.
+  if (!c.order) for (const key of ['order', 'svgSm', 'spots', 'spotsSm']) delete s[key]
   // byModel (0.8.0): os hooks novos gravam isto; aqui entra à mão para o gerador não depender deles.
   // Exemplo-3 (sem leadByModel) imita um retrato 0.7.x: nenhum byModel.
   if (c.leadByModel) {
@@ -94,6 +120,20 @@ const list = [
     // opusplan: Opus no plano, Sonnet na execução
     leadByModel: { Opus: 120_000, Sonnet: 30_000 }, dayLead: { Opus: 140_000, Sonnet: 40_000 },
     log: 'Tech Lead → Dev Backend (Sonnet): Endpoint do QR Code Pix',
+    order: {
+      start: ago(16),
+      cut: 0,
+      tasks: [
+        leadTask('Opus', 16, 14.2, 38_000),
+        task('a1', 'dev-backend', 'Dev Backend', 1, 'Sonnet', 'Criar a cobrança do pedido', 14.2, 11, 31_000),
+        task('f1', 'dev-frontend', 'Dev Frontend', 1, 'Sonnet', 'Tela de pagamento', 14.2, 9.5, 44_000),
+        leadTask('Sonnet', 9.5, null, 30_000, [[7.5, 5]]),
+        task('d1', 'documentador', 'Documentador', 1, 'Haiku', 'Atualizar o manual do Pix', 8, 4.4, 12_000),
+        task('b1', 'dev-backend', 'Dev Backend', 1, 'Sonnet', 'Gerar o QR Code Pix no checkout', 7.5, null, 0),
+        task('b2', 'dev-backend', 'Dev Backend', 2, 'Sonnet', 'Tratar a confirmação de pagamento', 5, null, 0),
+        task('q1', 'qa', 'QA', 1, 'Haiku', 'Rodar o teste do fluxo de pagamento', 4, null, 0, { waits: [[1.2, 0]] }),
+      ],
+    },
     rows: [
       row('b1', 'dev-backend', 'Dev Backend', 'Sonnet', 'editando', 'pix.service.ts', 'Gerar o QR Code Pix no checkout', 1, 42_000,
         [{ op: 'leu', what: 'orders.controller.ts' }, { op: 'editou', what: 'pix.service.ts' }]),
@@ -104,11 +144,20 @@ const list = [
     ],
   }),
   snapshot({
-    id: 'exemplo-2', project: 'app-financeiro', title: 'Tela de extrato', leadDetail: '→ filtro por período', age: 15 * 60_000,
+    id: 'exemplo-2', project: 'app-financeiro', title: 'Tela de extrato', leadDetail: 'aguardando seu pedido', leadActivity: 'ocioso', age: 15 * 60_000,
     leadByModel: { Opus: 150_000 }, dayLead: { Opus: 180_000 },
     log: 'Tech Lead → Dev Frontend (Sonnet): Filtro de período do extrato',
+    order: {
+      start: ago(27),
+      cut: 0,
+      tasks: [
+        leadTask('Opus', 27, 25, 52_000),
+        task('f1', 'dev-frontend', 'Dev Frontend', 1, 'Sonnet', 'Filtrar o extrato por período', 25, 18, 46_000),
+        leadTask('Opus', 18, 15.5, 30_000),
+      ],
+    },
     rows: [
-      row('f1', 'dev-frontend', 'Dev Frontend', 'Sonnet', 'pensando', '', 'Filtrar o extrato por período', 1, 0,
+      row('f1', 'dev-frontend', 'Dev Frontend', 'Sonnet', 'concluido', 'entregou', 'Filtrar o extrato por período', 1, 46_000,
         [{ op: 'leu', what: 'ExtratoScreen.tsx' }, { op: 'editou', what: 'FiltroPeriodo.tsx' }]),
     ],
   }),

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AgentRow, Daily, LogLine, OtherChat, Team, TrailItem } from '../types'
+import type { AgentRow, Daily, LogLine, Order, OtherChat, Team, TrailItem } from '../types'
 import { addDay, buildSnapshot, dayText, pickTitle, summarizeOther, today } from './live'
 import {
   activityFor,
@@ -23,6 +23,7 @@ import type { TeamDiff } from './team'
 import {
   addRoleTo,
   clip,
+  freeLane,
   defaultTeam,
   exampleFile,
   formatTeamFile,
@@ -42,6 +43,20 @@ import {
   teamToFile,
 } from './team'
 import { GUIDE_BLOCK, guideText } from './guide'
+import {
+  beginTurn,
+  closeTask,
+  emptyOrder,
+  fromPerson,
+  lastTask,
+  openTask,
+  orderSummary,
+  orderText,
+  renderOrder,
+  reopenTask,
+  track,
+} from './order'
+import type { Submitted } from './order'
 
 const PANE = 'sala-agentes'
 const TITLE = 'Sala dos Agentes'
@@ -65,6 +80,7 @@ const others = atom({ plugin: 'sala-agentes', key: 'others' } as const, [] as Ot
 const web = atom({ plugin: 'sala-agentes', key: 'web' } as const, [] as string[])
 const tick = atom({ plugin: 'sala-agentes', key: 'tick' } as const, 0)
 const teamSeen = atom({ plugin: 'sala-agentes', key: 'teamSeen' } as const, false)
+const order = atom({ plugin: 'sala-agentes', key: 'order' } as const, emptyOrder())
 
 type $ = EngineInterface
 
@@ -83,6 +99,11 @@ const approved = new Set<string>()
 // Tokens de cada passo do turno, por modelo, até o turn.complete somar tudo à linha (no máximo STEPS_MAX turnos).
 const stepTokens = new Map<string, Record<string, number>>()
 const STEPS_MAX = 50
+// Origem da última mensagem enviada, até o turn.start do líder consumir.
+let submitted: Submitted | undefined
+// Quem cada subagente é (papel, número, tarefa), para quem voltar depois de sair da sala.
+const former = new Map<string, Pick<AgentRow, 'role' | 'roleName' | 'model' | 'lane' | 'task'>>()
+const FORMER_MAX = 100
 
 function baseName(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean)
@@ -259,13 +280,63 @@ async function editTeam($: $, sign: string, rest: string): Promise<string> {
   return `Equipe salva em ${path}. Mesas: ${t.roles.map(roleLabel).join(', ')}.`
 }
 
+// Grava uma mudança no pedido atual, só se algo mudou. O andamento nunca derruba o resto da sala.
+async function changeOrder($: $, fn: (o: Order) => Order) {
+  try {
+    const cur = await read($, order)
+    if (fn(cur) === cur) return
+    await update($, order, fn)
+    dirty = true
+  } catch {}
+}
+
+// Ponto único de mudança de uma linha: o andamento compara o antes e o depois.
 async function patch($: $, id: string, fn: (a: AgentRow, now: number) => AgentRow) {
   const now = await $.clock.now()
+  let before: AgentRow | undefined
+  let after: AgentRow | undefined
   await update($, agents, (m: Record<string, AgentRow>) => {
     const cur = m[id]
-    return cur ? { ...m, [id]: fn(cur, now) } : m
+    if (!cur) return m
+    let next = fn(cur, now)
+    // Agente retomado: tarefa nova, e o número dele pode já ser de outro.
+    if (id !== LEAD && cur.activity === 'concluido' && next.activity !== 'concluido')
+      next = { ...next, taskStart: now, lane: freeLane(m, next) }
+    before = cur
+    after = next
+    return { ...m, [id]: next }
   })
   dirty = true
+  const from = before
+  const to = after
+  if (from && to) await changeOrder($, o => track(o, from, to, now))
+}
+
+function remember(id: string, row: AgentRow) {
+  former.set(id, { role: row.role, roleName: row.roleName, model: row.model, lane: row.lane, task: row.task })
+  while (former.size > FORMER_MAX) {
+    const oldest = former.keys().next().value
+    if (oldest === undefined) break
+    former.delete(oldest)
+  }
+}
+
+// Quem era um agente que já saiu da sala: a última tarefa dele no pedido, ou o que ficou guardado.
+async function whoWas($: $, id: string) {
+  const task = lastTask(await read($, order), id)
+  return task
+    ? { role: task.role, roleName: task.roleName, model: task.model, lane: task.lane, task: task.label }
+    : former.get(id)
+}
+
+// Senta um subagente e abre a tarefa dele no pedido.
+async function seat($: $, row: AgentRow, now: number) {
+  await update($, agents, (cur: Record<string, AgentRow>) => seatAgent(cur, row))
+  dirty = true
+  const seated = (await read($, agents))[row.id]
+  if (!seated) return
+  remember(row.id, seated)
+  await changeOrder($, o => openTask(o, seated, now))
 }
 
 // O modelo que o chat usa agora (como o /model mostra); '' quando não dá para dizer (opusplan, default).
@@ -360,16 +431,18 @@ async function ensure($: $, agentId: string | undefined): Promise<string> {
   const m = await read($, agents)
   if (m[agentId]) return agentId
   const t = await read($, team)
+  const was = await whoWas($, agentId)
   const role = pickRole(t, loadByRole(m), { model: '', type: '', description: '', prompt: '' })
   const now = await $.clock.now()
   const row: AgentRow = {
     id: agentId,
-    role: role.id,
-    roleName: role.name,
-    model: role.model,
+    role: was?.role ?? role.id,
+    roleName: was?.roleName ?? role.name,
+    model: was?.model ?? role.model,
+    ...(was?.lane ? { lane: was.lane } : {}),
     activity: 'pensando',
-    detail: '',
-    task: 'agente auxiliar',
+    detail: was ? 'retomado' : '',
+    task: was?.task ?? 'agente auxiliar',
     call: '',
     since: now,
     born: now,
@@ -379,8 +452,7 @@ async function ensure($: $, agentId: string | undefined): Promise<string> {
     taskStart: now,
     trail: [],
   }
-  await update($, agents, (cur: Record<string, AgentRow>) => (cur[agentId] ? cur : seatAgent(cur, row)))
-  dirty = true
+  await seat($, row, now)
   return agentId
 }
 
@@ -408,6 +480,9 @@ async function reset($: $) {
   const model = await sessionModel($)
   await update($, agents, () => ({ [LEAD]: { ...emptyLead(), model } }))
   await update($, log, () => [])
+  await update($, order, () => emptyOrder())
+  former.clear()
+  submitted = undefined
   dirty = true
 }
 
@@ -458,6 +533,7 @@ async function writeSnapshot($: $, ended: boolean) {
     agents: await read($, agents),
     log: await read($, log),
     daily: await read($, daily),
+    order: await read($, order),
   })
   await $.fs.write(`${liveDir()}/${here.id}.json`, JSON.stringify(snap))
   here.wroteAt = now
@@ -664,11 +740,23 @@ export const register: Register = on => {
     return { text: `Sala dos Agentes aberta (${where}).${t.warning ? ` Aviso: ${t.warning}` : ''}` }
   })
 
+  // Só observa de onde veio a mensagem (o turn.start não diz), para saber quando começa outro pedido.
+  on('prompt.submit', async ($, e, next) => {
+    try {
+      const origin = { kind: String(e.origin?.kind ?? ''), isMeta: e.isMeta === true }
+      // Entregue dentro de um turno em andamento, um aviso não apaga a mensagem de pessoa na fila.
+      if (!e.turnId || (origin.kind !== 'task-notification' && !origin.isMeta)) submitted = origin
+    } catch {}
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   // Pedido novo do usuário: relê a equipe e o líder começa a pensar.
   on('turn.start', async ($, e, next) => {
     try {
       // Também dispara para subagentes: só o loop principal mexe no Tech Lead.
       if (!e.agentId) {
+        const origin = submitted
+        submitted = undefined
         await refreshTeam($)
         await setModel($, LEAD, await sessionModel($))
         const text = e.text.trim()
@@ -683,6 +771,21 @@ export const register: Register = on => {
           trail: [],
         }))
         if (text) await note($, `pedido: ${clip(text, 70)}`)
+        const now = await $.clock.now()
+        const rows = await read($, agents)
+        const lead = rows[LEAD]
+        const leadModel = (await read($, team)).lead.model
+        if (lead) await changeOrder($, o => beginTurn(o, lead, rows, fromPerson(origin, text), now, leadModel))
+      } else {
+        // Subagente retomado (SendMessage): volta a trabalhar, com outra tarefa no pedido. Acordado por
+        // um aviso do que ele mesmo deixou em segundo plano, continua a tarefa de antes.
+        const id = e.agentId
+        const text = e.text.trim()
+        if (!text || text.startsWith('<task-notification')) await changeOrder($, o => reopenTask(o, id))
+        const row = (await read($, agents))[id]
+        if (row?.activity === 'concluido')
+          await patch($, id, (a, now) => ({ ...a, activity: 'pensando', detail: 'retomado', call: '', since: now, trail: [] }))
+        else if (!row && (await whoWas($, id))) await ensure($, id)
       }
     } catch {}
 
@@ -742,6 +845,8 @@ export const register: Register = on => {
           tokCache: (a.tokCache ?? 0) + used.tokCache,
           ...(by ? { byModel: mergeBy(a.byModel, by) } : {}),
         }))
+        const end = await $.clock.now()
+        await changeOrder($, o => closeTask(o, LEAD, end, { tokens: used.tokens, aborted: e.isAborted }))
         await addToDay($, (await read($, team)).lead.name, { tasks: 1, ms: e.durationMs, ...add })
       } else {
         const id = e.agentId
@@ -766,6 +871,8 @@ export const register: Register = on => {
           await note($, `${name} ${e.isAborted ? 'interrompido' : 'concluiu'} (${took}${cost}): ${clip(row.task, 50)}`)
           await addToDay($, row.roleName, { tasks: 1, ms: now - (row.taskStart ?? row.born), ...add })
         }
+        const end = await $.clock.now()
+        await changeOrder($, o => closeTask(o, id, end, { tokens: used.tokens, aborted: e.isAborted }))
       }
     } catch {}
 
@@ -803,8 +910,7 @@ export const register: Register = on => {
           taskStart: now,
           trail: [],
         }
-        await update($, agents, (cur: Record<string, AgentRow>) => seatAgent(cur, row))
-        dirty = true
+        await seat($, row, now)
         const names = titles(t, await read($, agents))
         const from = names[e.parentAgentId ?? LEAD] ?? t.lead.name
         const model = row.model ? ` (${row.model})` : ''
@@ -893,6 +999,7 @@ export const register: Register = on => {
     await read($, tick)
     const now = await $.clock.now()
     const people = roster(t, m)
+    const work = await read($, order)
     const v = await read($, version)
     const where =
       (v ? `Sala v${v} · ` : '') +
@@ -923,6 +1030,11 @@ export const register: Register = on => {
               </Text>
             )
           })}
+          {work.start > 0 && (
+            <Text dimColor wrap="truncate-end">
+              Andamento do pedido: {orderSummary(work)}
+            </Text>
+          )}
           {chats.length > 0 && <Text> </Text>}
           {chats.map(c => (
             <Text dimColor wrap="truncate-end">
@@ -942,6 +1054,8 @@ export const register: Register = on => {
     // Sem isInteractive: como imagem o SVG ocupa a largura do painel (o quadro interativo fica em 300×150).
     // Cada agente tem também uma linha em texto nativo, legível em qualquer largura e tema.
     const { Box, Text, Svg, Button } = $.ui.resolve(e)
+    const width = e.props.bodyColumns
+    const cols = width === undefined || width >= 88 ? 4 : width >= 62 ? 3 : 2
     return (
       <Box flexDirection="column">
         {t.warning !== '' && (
@@ -949,11 +1063,12 @@ export const register: Register = on => {
             ⚠ {t.warning}
           </Text>
         )}
-        <Svg source={renderSvg(t, m)} alt={`Sala dos Agentes. ${summary(t, m)}`} />
+        <Svg source={renderSvg(t, m, work, cols)} alt={`Sala dos Agentes. ${summary(t, m)}`} />
+        {work.start > 0 && <Svg source={renderOrder(work, t, now, cols)} alt={orderText(work, t, now)} />}
         <Text> </Text>
-        {people.map(p => {
+        {/* Os papéis livres já estão na fileira do desenho. */}
+        {people.filter(p => p.activity !== 'livre').map(p => {
           const status = STATUS[p.activity]
-          const idle = p.activity === 'livre'
           const time = sinceText(now, p.taskStart, p.activity)
           const split = fmtByModel(p.byModel)
           const tokText = p.tokens > 0 ? `${fmtTokens(p.tokens)} tokens ${fmtTokDetail(p)}`.trimEnd() + (split ? ` · por modelo: ${split}` : '') : ''
@@ -964,7 +1079,7 @@ export const register: Register = on => {
             <Box flexDirection="column">
               <Text wrap="truncate-end">
                 <Text color={status.color}>● </Text>
-                <Text bold={!idle} dimColor={idle}>
+                <Text bold>
                   {p.title}
                 </Text>
                 {p.temp && <Text dimColor> (temporário)</Text>}
@@ -973,7 +1088,7 @@ export const register: Register = on => {
                   {p.model}
                   {'  '}
                 </Text>
-                <Text bold={p.activity === 'aprovacao'} dimColor={idle}>
+                <Text bold={p.activity === 'aprovacao'}>
                   {status.label}
                 </Text>
                 {facts !== '' && <Text dimColor> · {facts}</Text>}

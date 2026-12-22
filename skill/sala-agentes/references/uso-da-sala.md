@@ -5,11 +5,13 @@ Para o Tech Lead, que delega às mesas, e para o usuário que quer entender o qu
 ## 1. O que a sala mostra
 
 - **Personagens:** o Tech Lead e cada subagente aparecem como personagens. Cada um senta na mesa do seu papel.
-- **Mesas extras:** a mesa do papel é do primeiro agente dele. Se outro agente do mesmo papel começa enquanto ela está ocupada, senta na primeira mesa extra livre. Quem termina libera a mesa.
+- **Vários agentes no mesmo papel:** cada um ganha a sua mesa, "Dev Backend" e "Dev Backend 2". O número fica até o fim da tarefa.
+- **Mesas em destaque:** só o Tech Lead e quem trabalha ocupam mesa grande (até 12). Os outros papéis ficam na fileira de baixo, com "livre", "✓ entregue" ou "interrompido".
+- **Andamento do pedido:** abaixo do desenho, uma linha por mesa e uma barra por tarefa. No resumo, "3 de 6 tarefas entregues · até 3 mesas ao mesmo tempo" mostra se o trabalho foi em paralelo.
 - **Atividade:** cada personagem mostra o que faz: pensando, lendo, editando, rodando comando, delegando, aguardando você, concluído, ocioso ou livre.
 - **Tokens e cronômetros:** cada linha mostra quanto o agente gastou em tokens. Os cronômetros da lista são atualizados a cada 15 s.
 - **Aprovação:** quando uma ferramenta pede aprovação, o personagem fica parado com o aviso "aguardando você", e o cabeçalho conta quantos esperam. Quando a ferramenta roda, o personagem volta ao trabalho.
-- **Papel temporário:** uma tarefa "Papel: tarefa" com papel fora da equipe abre uma mesa na hora, com o nome desse papel. Ela some quando o agente termina.
+- **Papel temporário:** uma tarefa "Papel: tarefa" com papel fora da equipe abre uma mesa na hora, com o nome desse papel. Quando o agente termina, ela desce para a fileira de baixo, com "✓ entregue", até o próximo pedido.
 - **Resumo do dia:** `/sala resumo` mostra, por papel, as tarefas, o tempo e os tokens do dia neste chat. O texto sai em Markdown, pronto para colar no log de alterações.
 - **Painel web:** `/sala painel` mostra os links do painel, que reúne as salas de todos os chats da máquina. Tem três modos: Lista (padrão), Mosaico (várias telas ao mesmo tempo, com borda laranja em quem aguarda você) e TV (um chat por vez, troca sozinho e para em quem aguarda você). A porta padrão é 8787.
 - **Religar o painel no Windows:** pelo Explorer, com `explorer.exe "%USERPROFILE%\.claude\sala-agentes\start-painel.vbs"` ou dois cliques nesse arquivo. Nunca rode `node server.mjs` nem o `.vbs` direto do terminal de um chat: o processo fica preso ao app Claude Desktop e cai quando o app fecha ou se atualiza.
@@ -27,7 +29,7 @@ As regras, em resumo:
 3. **Formato da chamada:** `description` no formato "Papel: tarefa curta"; `prompt` começa com "Você é o <Papel>." e traz objetivo, arquivos, critério de pronto e o pedido de um resumo curto.
 4. **Modelo:** é o da mesa, em minúsculas. Haiku para documentação, conferência, buscas e testes simples; Sonnet para código, depuração e QA ponta a ponta; Opus fica com o Tech Lead e só vai para um agente quando a tarefa exige raciocínio difícil.
 5. **Falta especialidade:** papel temporário, com description "Novo Papel: tarefa". Se a especialidade vai se repetir ou o projeto é grande, mesa fixa no `.claude/sala-agentes.json` (até 11 mesas).
-6. **Vários agentes do mesmo papel:** os que sobram sentam em mesas extras.
+6. **Vários agentes do mesmo papel:** cada um ganha a sua mesa ("Dev Backend 2").
 
 As mensagens que começam com "[Sala dos Agentes]" vêm do plugin, não do usuário. Um subagente (cujo prompt começa com "Você é o <Papel>.") ignora o guia e faz só a sua tarefa.
 
@@ -64,7 +66,7 @@ Pronto quando todos os passos do roteiro forem executados.
 Devolva um resumo curto com os passos que falharam."
 ```
 
-"QA Android" não está na equipe, então vira uma mesa temporária com o modelo da chamada (Sonnet). Ela some quando o agente termina.
+"QA Android" não está na equipe, então vira uma mesa temporária com o modelo da chamada (Sonnet). Quando o agente termina, ela desce para a fileira de baixo, com "✓ entregue", até o próximo pedido.
 
 ## 4. Como a sala escolhe a mesa
 

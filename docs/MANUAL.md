@@ -224,7 +224,7 @@ Resumo:
 | Sala no chat | Sim | Abre sozinha; `/sala` reabre |
 | Equipe e mesas | Sim, a equipe padrão | `/sala equipe`, `/sala mesa`, arquivo JSON |
 | Mesa certa para cada agente | Sim | Automático; ajuda escrever "Papel: tarefa" |
-| Mesas extras | Sim | Automático |
+| Vários agentes no mesmo papel | Sim | Automático: cada um ganha a sua mesa ("Dev Backend 2") |
 | Papel temporário | Sim | Tarefa no formato "Novo Papel: tarefa" |
 | Aviso de mudança de equipe | Sim | Automático |
 | Guia automático de delegação | Sim | `/sala guia` mostra; `"orientar": false` desliga |
@@ -232,6 +232,7 @@ Resumo:
 | Aviso de aprovação | Sim | Automático (som só no Windows) |
 | Resumo do dia | Sim | `/sala resumo` ou botão |
 | Outros chats | Sim | Automático, na sala |
+| Andamento do pedido | Sim | Automático, abaixo do desenho (5.13) |
 | Painel web | **Não** | Ligar o servidor (5.12) |
 | Editor de mesas no painel | Sim, com o painel | Botão **Mesas**, no próprio PC |
 
@@ -245,12 +246,16 @@ Resumo:
 
 **No app desktop, de cima para baixo:**
 - **Aviso:** se o arquivo da equipe tiver erro, ele aparece no topo, com o motivo.
-- **Desenho:** o Tech Lead e as mesas.
+- **Desenho:** o Tech Lead e quem está trabalhando, em mesas grandes: até 4 por fileira (3 ou 2 em painéis estreitos) e até 12 no total. Se houver mais, aparece "+N trabalhando (veja a lista)".
+  - Cada mesa mostra, numa etiqueta embaixo, o arquivo ou o comando atual.
   - A cor do personagem segue o modelo: dourado para Opus, laranja para Sonnet, verde-água para Haiku, lilás para Fable.
   - Cada mesa mostra o modelo que o agente está usando de fato, informado pelo Claude Code a cada resposta. Se você trocar o modelo do chat com `/model` (por exemplo, de Opus para Fable), a mesa do Tech Lead muda na resposta seguinte, com a cor junto. Com o `opusplan`, ela alterna: Opus enquanto planeja, Sonnet enquanto executa. O modelo do líder no arquivo da equipe só aparece até a primeira resposta do chat.
   - O balão mostra a atividade.
-  - A linha tracejada liga quem delegou a quem recebeu.
-- **Lista:** papel, modelo, atividade, o arquivo ou comando atual, a tarefa, o cronômetro, os tokens e um resumo do que o agente já fez ("editou: a.ts, b.ts · leu: c.md").
+  - A linha tracejada liga quem delegou a quem recebeu. Ela aparece quando as mesas cabem numa fileira.
+  - Os outros papéis ficam numa fileira embaixo, com "livre", "✓ entregue", "✓ 2 entregas" ou "interrompido". O "entregue" fica até o próximo pedido.
+  - Quem termina fica 15 s na mesa, com ✓, e depois desce para a fileira.
+- **Lista:** papel, modelo, atividade, o arquivo ou comando atual, a tarefa, o cronômetro, os tokens e um resumo do que o agente já fez ("editou: a.ts, b.ts · leu: c.md"). No `/sala`, a lista não repete os papéis livres; eles estão na fileira de baixo do desenho.
+- **Andamento do pedido:** veja 5.13.
 - **Outros chats:** veja 5.11.
 - **Hoje neste chat:** veja 5.10.
 - **Eventos:** quem delegou o quê, quem concluiu, quem pediu aprovação.
@@ -260,7 +265,7 @@ Resumo:
   - "Copiar link do painel", com o painel ligado;
   - "Zerar sala", que limpa o desenho e os eventos deste chat.
 
-**No terminal (CLI):** a sala é em texto, sem desenho nem botões. Mostra o aviso de erro da equipe, uma linha por agente (papel, modelo, atividade, detalhe, cronômetro e tokens), os outros chats e os últimos eventos.
+**No terminal (CLI):** a sala é em texto, sem desenho nem botões. Mostra o aviso de erro da equipe, uma linha por agente (papel, modelo, atividade, detalhe, cronômetro e tokens), os outros chats, uma linha de resumo do andamento do pedido e os últimos eventos. Aqui todos os papéis, livres inclusive, continuam na lista.
 
 **Atividades:**
 
@@ -270,11 +275,11 @@ Resumo:
 | lendo | Lendo arquivos ou buscando no código ou na web |
 | editando | Escrevendo ou alterando arquivos |
 | executando | Rodando um comando no terminal |
-| delegando | Criou um subagente ou mandou mensagem a outro agente |
+| delegando | Criou um subagente ou mandou mensagem a outro agente. O Tech Lead também fica "delegando" quando encerrou a resposta mas as mesas seguem em segundo plano ("3 mesas em curso") |
 | aguardando você | Espera a sua aprovação ou a resposta a uma pergunta |
-| concluído | Terminou; sai da sala 15 s depois |
+| concluído | Terminou; fica 15 s na mesa com ✓ e depois desce para a fileira de baixo |
 | ocioso | O Tech Lead espera o seu próximo pedido |
-| livre | Mesa sem ninguém trabalhando |
+| livre | Papel da equipe sem ninguém trabalhando, na fileira de baixo |
 
 ### 5.2 Equipe e mesas
 
@@ -306,15 +311,15 @@ O formato completo está na [seção 7](#7-o-arquivo-da-equipe).
 
 O guia automático (5.7) já ensina o modelo a escrever "Papel: tarefa", então normalmente você não precisa fazer nada.
 
-### 5.4 Mesas extras
+### 5.4 Vários agentes no mesmo papel
 
-**O que é:** se dois agentes do mesmo papel trabalham ao mesmo tempo, o segundo senta numa mesa extra, abaixo da linha "MESAS EXTRAS", com o nome "Dev Backend 2". São até 9 extras.
+**O que é:** se dois agentes do mesmo papel trabalham ao mesmo tempo, cada um ganha a sua mesa: "Dev Backend" e "Dev Backend 2". O número fica com o agente até o fim da tarefa. Não há limite de mesas para um mesmo papel. Se passarem de 12 agentes trabalhando ao mesmo tempo, o desenho mostra as primeiras e a contagem "+N trabalhando" (5.1).
 
 **Ligado por padrão:** sim, é automático.
 
 ### 5.5 Papel temporário
 
-**O que é:** uma mesa criada na hora para uma especialidade que a equipe não tem. Ela some quando o agente termina.
+**O que é:** uma mesa criada na hora para uma especialidade que a equipe não tem. Quando o agente termina, a mesa desce para a fileira de baixo, com "✓ entregue", até o próximo pedido.
 
 **Como usar:** a descrição da tarefa começa com o novo papel, por exemplo "QA Android: testar o login no app". O guia automático faz o modelo usar isso sozinho quando falta uma especialidade.
 
@@ -438,7 +443,7 @@ No Windows (PowerShell), `node "$HOME\.claude\mods\sala-agentes\web\server.mjs"`
   A decisão é sua: o Squadesk não mexe no firewall. Sem liberar, só o próprio PC acessa (`localhost`).
 
 **Modos de visualização** (seletor no topo; a escolha fica guardada no navegador):
-- **Lista:** chats à esquerda e a sala escolhida grande à direita, com desenho, agentes, eventos e botão Mesas. O cartão "tokens hoje", o cabeçalho da sala e cada agente mostram o detalhe de entrada, saída e cache lido e, quando houve mais de um modelo, a divisão por modelo (ver 5.8). A lista de chats, o Mosaico e a TV mostram só o total.
+- **Lista:** chats à esquerda e a sala escolhida grande à direita, com desenho, andamento do pedido, agentes, eventos e botão Mesas. O cartão "tokens hoje", o cabeçalho da sala e cada agente mostram o detalhe de entrada, saída e cache lido e, quando houve mais de um modelo, a divisão por modelo (ver 5.8). A lista de chats, o Mosaico e a TV mostram só o total.
 - **Mosaico:** estilo câmeras de segurança, com divisão Auto, 1, 4, 6, 9 ou 16, paginação e borda laranja em quem espera você. Clique numa tela para ver os detalhes.
 - **TV:** um chat por vez, que troca sozinho a cada 5, 10, 20 ou 30 s e para em quem espera você. Tem letras grandes.
 
@@ -504,6 +509,31 @@ Para deixar um favorito pronto, use os parâmetros na URL: `?modo=lista|mosaico|
 
 Os retratos de chats com mais de 24 horas são apagados pelo painel.
 
+### 5.13 Andamento do pedido
+
+**O que é:** um desenho abaixo do desenho da sala, no `/sala` e no painel web, que mostra como o pedido foi dividido: uma linha por mesa que trabalhou nele e uma barra por tarefa.
+
+**Como ler:**
+- A barra tem a cor do modelo: dourado para Opus, laranja para Sonnet, verde-água para Haiku, lilás para Fable.
+- Um trecho tracejado laranja mostra que a mesa aguarda você.
+- A linha fina no Tech Lead mostra as mesas trabalhando.
+- À direita ficam o tempo trabalhado (sem as esperas por você) e os tokens.
+- O resumo, por exemplo: "3 de 6 tarefas entregues · até 3 mesas ao mesmo tempo · 155 mil tokens". Ele serve para ver se o Tech Lead dividiu o trabalho em paralelo. Se ele fez tudo sozinho, aparece "nenhuma tarefa delegada".
+- Os tokens entram quando cada tarefa termina.
+
+**Quando começa e quando para:**
+- Um pedido novo começa com uma mensagem sua, quando nenhuma mesa está trabalhando. Uma mensagem enviada com mesas ainda trabalhando continua o mesmo pedido.
+- O andamento fica na tela até o próximo pedido. "Zerar sala" e `/clear` limpam.
+- Guarda até 80 tarefas por pedido, contando as respostas do Tech Lead. Passando disso, saem as mais antigas.
+
+**O que aparece:** o texto do seu pedido não entra. A linha do Tech Lead não tem rótulo. Cada barra das mesas leva a descrição que o Tech Lead escreveu ao delegar, sem o "Papel:" da frente.
+
+**No painel web:**
+- Passar o mouse (ou tocar) numa mesa destaca a linha dela, e o contrário também.
+- No celular, o desenho usa 2 mesas por fileira, com texto legível.
+- Na TV, as linhas aparecem quando a tela tem altura para elas; em telas baixas fica só o resumo.
+- Barras em curso crescem sozinhas. Chat encerrado ou sem sinal fica congelado.
+
 ## 6. Comandos /sala
 
 | Comando | O que faz |
@@ -536,7 +566,7 @@ Nome: `sala-agentes.json`. Fica em `.claude/` do projeto (vale só nele) ou em `
 
 | Campo | Obrigatório | Regra |
 |---|---|---|
-| `papeis` | sim | De 1 a 11 mesas, na ordem do desenho. As 2 primeiras ficam ao lado do líder |
+| `papeis` | sim | De 1 a 11 mesas, na ordem do desenho: a ordem do arquivo é a ordem das mesas |
 | `papeis[].nome` | sim | Até 22 caracteres (a sala corta o que passar) e diferente dos outros. O instalador e o editor do painel recusam nome longo ou repetido |
 | `papeis[].modelo` | recomendado | `Opus`, `Sonnet`, `Haiku` ou `Fable`. Agentes desse modelo preferem esta mesa |
 | `papeis[].palavras` | recomendado | Começos de palavra, em minúsculas e sem acento: `test` pega "testes" e "testar" |
@@ -592,13 +622,15 @@ node skill/sala-agentes/scripts/instalar.mjs --desinstalar
 | O link parou de abrir de repente, e a chave está certa | O painel foi desligado. Uma causa comum no Windows: ele foi ligado pelo terminal do app Claude Desktop e caiu numa atualização do app. Religue com dois cliques em `~/.claude/sala-agentes/start-painel.vbs` (5.12) |
 | Porta 8787 ocupada | Mude `port` no `web.json` e reinicie, ou instale com `--porta N` |
 | Sem som no aviso de aprovação | O som só existe no Windows; a notificação aparece em todos os sistemas |
+| O desenho mostra "+N trabalhando (veja a lista)" | É o limite de 12 mesas no desenho. Os outros agentes continuam na lista e no andamento |
+| O andamento do pedido não aparece no painel | O chat está com a versão antiga da sala. Com `CLAUDE_CODE_PLUGIN_DIR_WATCH` ligado, o plugin recarrega sozinho; senão, abra um chat novo |
 
 ## 11. Privacidade e segurança
 
 - **O que fica local:** tudo. Não há servidor externo, conta nem telemetria.
 - **O que vai para o retrato e para o painel:**
   - o título de cada chat e o caminho completo da pasta do projeto;
-  - os papéis e as descrições das tarefas que o Tech Lead deu aos subagentes;
+  - os papéis e as descrições das tarefas que o Tech Lead deu aos subagentes (o andamento do pedido mostra essas mesmas descrições);
   - as atividades, os nomes de arquivos e a primeira linha dos comandos executados;
   - os tokens e os eventos.
 - **O que não vai:** o **texto dos seus pedidos** não aparece, nem no retrato, nem no painel.

@@ -6,8 +6,9 @@ Painel ao vivo dos agentes do Claude Code. O Tech Lead e os subagentes aparecem 
 
 ## O que faz
 
-- **Sala no chat (`/sala`):** desenho da equipe com atividade, arquivo ou comando atual, tokens, cronômetro, histórico por agente e eventos.
-- **Mesas por projeto:** a equipe (nome, modelo e palavras-chave de cada mesa) vem de um `sala-agentes.json`. Cada subagente senta na mesa do seu papel. Os que sobram vão para mesas extras, e um papel que não está na equipe ganha uma mesa temporária.
+- **Sala no chat (`/sala`):** desenho da equipe com atividade, arquivo ou comando atual, tokens, cronômetro, histórico por agente e eventos. Só o Tech Lead e quem está trabalhando ocupam mesa grande; os outros papéis ficam numa fileira embaixo.
+- **Andamento do pedido:** abaixo do desenho, uma linha por mesa e uma barra por tarefa, com tempo, tokens e o resumo de quantas tarefas foram delegadas e entregues.
+- **Mesas por projeto:** a equipe (nome, modelo e palavras-chave de cada mesa) vem de um `sala-agentes.json`. Cada subagente senta na mesa do seu papel. Dois agentes do mesmo papel ao mesmo tempo ganham cada um a sua mesa ("Dev Backend" e "Dev Backend 2"), e um papel que não está na equipe ganha uma mesa temporária.
 - **Guia automático:** no começo de cada conversa o modelo recebe a equipe e a regra de delegação. Com isso ele divide o trabalho entre as mesas sozinho: o que é pequeno faz direto, o que tem várias partes delega, o independente roda em paralelo e cada tarefa vai para o modelo certo.
 - **Avisos:** som e notificação quando um agente aguarda aprovação. Quando a equipe muda, o Tech Lead recebe a nova formação na conversa.
 - **Painel web:** modos Lista, Mosaico (1, 4, 6, 9 ou 16 telas) e TV (troca sozinho). O acesso é protegido por chave, e o editor de mesas só funciona no próprio PC.
@@ -73,7 +74,7 @@ Como ligar, usar e desligar cada recurso (sala, mesas, guia automático, avisos,
 
 | Pasta | O quê |
 |---|---|
-| `plugin/hooks/` | Lógica: eventos (`register.tsx`), equipe (`team.ts`), desenho (`room.ts`), retrato para o painel (`live.ts`), guia (`guide.ts`) |
+| `plugin/hooks/` | Lógica: eventos (`register.tsx`), equipe (`team.ts`), desenho (`room.ts`), andamento do pedido: tarefas e desenho (`order.ts`), retrato para o painel (`live.ts`), guia (`guide.ts`) |
 | `plugin/types/` | Contrato do estado do plugin |
 | `plugin/tests/` | Testes do `claude plugin test` |
 | `plugin/web/` | Painel web: Node puro, sem dependências. Formato dos retratos em `SNAPSHOT.md` |

@@ -8,6 +8,17 @@ Segue SemVer. As notas de release saem daqui. As versões anteriores a 0.6.0 for
 ## Não lançado
 - (nada)
 
+## 0.9.0 - 2026-12-22
+- Sala compacta (ADR-0010):
+  - mesa grande só para o Tech Lead e quem está trabalhando, com o arquivo ou comando atual numa etiqueta;
+  - os outros papéis numa fileira embaixo, com "livre", "✓ entregue" ou "interrompido" até o próximo pedido;
+  - a área "MESAS EXTRAS" saiu: cada agente do mesmo papel ganha a sua mesa e um número que não muda;
+  - versão estreita do desenho (`svgSm`) para o celular e quadros pequenos.
+- Andamento do pedido, no `/sala` e no painel: uma linha por mesa e uma barra por tarefa, com as esperas pelo usuário, tempo, tokens e o resumo de tarefas entregues e mesas ao mesmo tempo. No painel, passar o mouse numa mesa destaca a linha dela, e vice-versa.
+- Mudou: com agentes em segundo plano, o Tech Lead parado aparece como "delegando", com o número de mesas em curso, e não mais "ocioso".
+- Correção: um agente retomado depois de sair da sala volta para a mesa dele. Antes virava "agente auxiliar" em outra mesa.
+- Retratos 0.8.x continuam abrindo no painel, sem o andamento.
+
 ## 0.8.1 - 2026-11-26
 - Correção (ADR-0009): no Windows, o instalador liga o painel pelo Explorer, com o `start-painel.vbs`. Antes, rodado de dentro do app Claude Desktop, o painel caía quando o app fechava ou se atualizava, e o link parava de abrir. Se o Explorer falhar, o instalador liga direto e avisa como religar.
 - O `publicar.mjs`, o manual (5.12 e 10) e a referência da skill dizem como religar o painel: dois cliques no `start-painel.vbs`.

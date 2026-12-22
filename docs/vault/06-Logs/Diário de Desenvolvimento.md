@@ -5,6 +5,30 @@ tags: [log]
 
 Mais recente primeiro. Use o [[Template - Log Diário]]. Seja honesto: registre falhas e resultados parciais.
 
+## 2026-12-22 - 0.9.0: sala compacta e andamento do pedido
+**Agente:** Tech Lead (Opus), Dev Plugin (Sonnet), Dev Painel Web (Sonnet), QA E2E (Sonnet), Documentador (Haiku), Revisor de Código (Sonnet)
+**O quê:**
+- sala compacta: mesa grande só para o Tech Lead e quem trabalha; os outros numa fileira embaixo;
+- "Andamento do pedido" no `/sala` e no painel, com as tarefas guardadas em `plugin/hooks/order.ts`;
+- desenho estreito para o celular e destaque mesa e linha no painel;
+- manual (5.1, 5.4, 5.5, 5.12, 5.13, 7, 10 e 11), README e referências da skill;
+- prints públicos refeitos com dados fictícios;
+- ADR-0010.
+
+Ver [[Tarefa - Sala compacta e andamento]].
+**Por quê:** a sala mostrava quem trabalha agora, mas não em que ponto o pedido está nem se o Tech Lead dividiu o trabalho em paralelo. O dono aprovou um protótipo antes do código.
+**Resultado:**
+- `claude plugin validate` passou; `claude plugin test` deu 35 de 35 (6 novos).
+- Revisão do Tech Lead: um agente que esperava o próprio comando em segundo plano contava como duas entregas (corrigido com `reopenTask`); as contas do `/sala` e do painel foram igualadas; o desenho ficou mais largo na Lista.
+- QA E2E numa instância isolada: Lista de 1920 a 375 px, Mosaico de 1 a 16, TV, retrato 0.8.x, 13 agentes e dados ruins, sem defeito que impeça a publicação. Na TV de 720p o andamento sumia inteiro; agora fica o resumo.
+- Revisor de Código: um emoji cortado ao meio na etiqueta da mesa invalidava o desenho e travava o painel inteiro, com os outros chats junto. Achado depois da primeira publicação na máquina e antes do push. Corrigido no corte do texto, no texto do SVG (que também perde códigos de cor do terminal) e no painel, que agora isola um desenho ruim; com teste novo. Lição: a revisão pedida pela [[Definition of Done]] vem antes de publicar na máquina.
+- Ainda não visto no motor real: o `prompt.submit`, a retomada de um agente por mensagem e a largura do `/sala` no app. O `claude -p` desta máquina está sem login, então isso só dá para conferir depois de publicar.
+- Publicado na máquina e `.skill` regerado. Os chats abertos recarregaram e gravam o retrato novo; num deles o Tech Lead aparece com "1 mesa em curso" enquanto o agente trabalha em segundo plano.
+- Achado: ao publicar, o painel real já estava desligado, e a entrada na pasta Inicializar estava ativa. O app Claude Desktop tinha se atualizado na manhã do mesmo dia, mas não há registro de quando nem por que o painel parou. A causa segue em aberto (ADR-0009). O painel foi religado pelo Explorer.
+- Limitação conhecida: com vários agentes em primeiro plano, o Tech Lead volta a "pensando" quando a última chamada iniciada termina (como antes).
+**Docs atualizados:** `docs/MANUAL.md`, `README.md`, `plugin/web/SNAPSHOT.md`, `plugin/web/README.md`, [[Registro de Decisões (ADR)]], [[Arquitetura]], [[Glossário]], [[Changelog]], [[Roteiro]], [[Último Agente - Handoff]]
+**Próximo:** ver o handoff.
+
 ## 2026-11-26 - 0.8.1: o painel não cai mais com a atualização do app
 **Agente:** Tech Lead (Opus), QA E2E (Sonnet)
 **O quê:**

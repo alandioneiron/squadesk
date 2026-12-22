@@ -1,11 +1,27 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import type { AgentRow } from '../types'
+import type { AgentRow, Order } from '../types'
 import { addDay, buildSnapshot, dayText, pickTitle, today } from '../hooks/live'
-import { activityFor, detailFor, emptyLead, fmtByModel, fmtDuration, fmtTime, fmtTokens, localZone, roster, trailText, validZone } from '../hooks/room'
+import { activityFor, detailFor, drawRoom, emptyLead, fmtByModel, fmtDuration, fmtTime, fmtTokens, localZone, roster, titles, trailText, validZone } from '../hooks/room'
+import {
+  beginTurn,
+  closeTask,
+  emptyOrder,
+  fromPerson,
+  MAX_TASKS,
+  openTask,
+  orderStats,
+  orderSummary,
+  orderView,
+  renderOrder,
+  reopenTask,
+  ticks,
+  track,
+} from '../hooks/order'
 import {
   addRoleTo,
+  clip,
   defaultTeam,
   exampleFile,
   isTempRole,
@@ -218,7 +234,7 @@ test('subagente Haiku de documentação senta na mesa do Documentador e entrega'
   await pane.unmount()
 })
 
-test('três Devs Backend ao mesmo tempo: um na mesa do papel, dois nas mesas extras', async ($, on) => {
+test('três Devs Backend ao mesmo tempo: cada um na sua mesa', async ($, on) => {
   world(on)
   let n = 0
   on('agent.spawn', async () => ({ model: 'claude-sonnet-5-5', agentId: `be-${++n}` }))
@@ -230,8 +246,10 @@ test('três Devs Backend ao mesmo tempo: um na mesa do papel, dois nas mesas ext
   await $.tool.call({ tool: 'Edit', file_path: 'D:/src/Playback.cs', agentId: 'be-2' } as never)
 
   const svg = String((await pane.find({ type: 'Svg' }))?.props.source)
-  expect(svg).toContain('MESAS EXTRAS')
   expect(svg).toContain('Dev Backend 3')
+  // O papel com gente no palco sai da fileira de baixo; os outros seguem lá, livres.
+  expect(svg.match(/>Dev Backend</g)?.length).toBe(1)
+  expect(svg).toContain('Dev Infra')
   expect(await pane.find({ type: 'Text', text: 'Dev Backend 2' })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /Playback\.cs/ })).toBeDefined()
   expect(String((await pane.find({ type: 'Svg' }))?.props.alt)).toContain('Dev Backend 2: pensando (Playback.cs)')
@@ -815,4 +833,241 @@ test('a mesa do Tech Lead segue o modelo de cada passo e os tokens ficam por mod
   expect(snap.daily.roles[0].byModel).toEqual(lead.byModel)
   expect(await pane.find({ type: 'Text', text: /por modelo: Sonnet 2,3 mil · Opus 1,1 mil · Fable 1,0 mil/ })).toBeDefined()
   await pane.unmount()
+})
+
+// --- 0.9.0: andamento do pedido e sala compacta ---
+
+const sub = (id: string, born: number, extra: Partial<AgentRow> = {}): AgentRow => ({
+  ...emptyLead(),
+  id,
+  role: 'dev-backend',
+  roleName: 'Dev Backend',
+  model: 'Sonnet',
+  activity: 'pensando',
+  detail: '',
+  task: 'Dev Backend: criar a rota',
+  born,
+  since: born,
+  ...extra,
+})
+
+const room = (...rows: AgentRow[]) => rows.reduce((m, r) => seatAgent(m, r), { [LEAD]: emptyLead() } as Record<string, AgentRow>)
+
+test('pedido: só mensagem de pessoa sem mesa trabalhando começa outro', async () => {
+  expect(fromPerson(undefined, 'faça o login')).toBe(true)
+  expect(fromPerson(undefined, '')).toBe(false)
+  expect(fromPerson(undefined, '<task-notification>fim</task-notification>')).toBe(false)
+  expect(fromPerson(undefined, '[Sala dos Agentes] A equipe mudou')).toBe(false)
+  expect(fromPerson({ kind: 'composer', isMeta: false }, 'oi')).toBe(true)
+  expect(fromPerson({ kind: 'composer', isMeta: true }, 'oi')).toBe(false)
+  for (const kind of ['task-notification', 'peer-send-message', 'observer', 'observer-activity', 'auto-continuation'])
+    expect(fromPerson({ kind, isMeta: false }, 'oi')).toBe(false)
+  expect(fromPerson({ kind: 'bridge', isMeta: false }, '')).toBe(false)
+
+  const lead = emptyLead()
+  let o = beginTurn(emptyOrder(), lead, { [LEAD]: lead }, true, 1_000, 'Opus')
+  expect([o.start, o.tasks.length, o.tasks[0]?.model, o.tasks[0]?.label]).toEqual([1_000, 1, 'Opus', ''])
+  o = closeTask(o, LEAD, 2_000, { tokens: 10 })
+  // Aviso de agente ou continuação: o mesmo pedido, com outra tarefa do líder.
+  o = beginTurn(o, lead, { [LEAD]: lead }, false, 3_000)
+  expect([o.start, o.tasks.length]).toEqual([1_000, 2])
+  // Mensagem com mesa trabalhando não começa outro.
+  const busy = room(sub('a', 3_000))
+  o = beginTurn(o, lead, busy, true, 4_000)
+  expect(o.start).toBe(1_000)
+  // Mesa travada há mais de 30 min não segura o pedido.
+  o = beginTurn(o, lead, busy, true, 3_000 + 31 * 60_000)
+  expect([o.start, o.tasks.length]).toEqual([3_000 + 31 * 60_000, 1])
+})
+
+test('pedido: esperas, líder à espera (sem os trechos curtos), limite de 80 e resumo', async () => {
+  const lead = emptyLead()
+  let o: Order = beginTurn(emptyOrder(), lead, { [LEAD]: lead }, true, 1_000)
+  const as = (row: AgentRow, activity: AgentRow['activity']) => ({ ...row, activity })
+
+  // Trecho de 1 s (Agent em segundo plano) não conta; o de 5 s conta.
+  o = track(o, lead, as(lead, 'delegando'), 2_000)
+  o = track(o, lead, as(lead, 'pensando'), 3_000)
+  expect(o.tasks[0]?.away).toEqual([])
+  o = track(o, lead, as(lead, 'delegando'), 4_000)
+  o = track(o, lead, as(lead, 'pensando'), 9_000)
+  expect(o.tasks[0]?.away).toEqual([[4_000, 9_000]])
+
+  const a = sub('a', 4_000, { lane: 1 })
+  o = openTask(o, a, 4_000)
+  o = openTask(o, a, 4_500)
+  expect(o.tasks.length).toBe(2)
+  expect(o.tasks[1]?.label).toBe('criar a rota')
+  o = track(o, a, as(a, 'aprovacao'), 5_000)
+  expect(o.tasks[1]?.waits).toEqual([[5_000, 0]])
+  o = track(o, as(a, 'aprovacao'), as(a, 'comando'), 6_000)
+  expect(o.tasks[1]?.waits).toEqual([[5_000, 6_000]])
+  o = closeTask(o, 'a', 8_000, { tokens: 1_000 })
+  // Retomado: outra tarefa na mesma linha.
+  o = track(o, as(a, 'concluido'), as(a, 'lendo'), 9_000)
+  expect(o.tasks.length).toBe(3)
+  o = closeTask(o, 'a', 10_000, { aborted: true })
+  expect(orderStats(o)).toEqual({ done: 1, sent: 2, aborted: 1, peak: 1, tokens: 1_000, running: true })
+  expect(orderSummary(o)).toBe('1 de 2 tarefas entregues · 1 interrompida · até 1 mesa ao mesmo tempo · 1,0 mil tokens')
+  expect(orderView(o, defaultTeam()).rows.map(r => r.key)).toEqual(['lead', 'dev-backend#1'])
+  expect(renderOrder(o, defaultTeam(), 12_000, 2)).toContain('Andamento do pedido')
+  const alone = beginTurn(emptyOrder(), lead, { [LEAD]: lead }, true, 1)
+  expect(orderSummary(alone)).toBe('nenhuma tarefa delegada')
+  expect(orderSummary(closeTask(alone, LEAD, 9, { tokens: 2_000 }))).toBe('nenhuma tarefa delegada · 2,0 mil tokens')
+  // Tarefa interrompida não reabre; a entregue, sim.
+  expect(reopenTask(o, 'a')).toBe(o)
+  expect(reopenTask(closeTask(openTask(alone, a, 2), 'a', 5), 'a').tasks[1]?.end).toBe(0)
+
+  for (let i = 0; i < 100; i++) {
+    o = openTask(o, sub(`x${i}`, i), 20_000 + i)
+    o = closeTask(o, `x${i}`, 30_000 + i)
+  }
+  expect([o.tasks.length, o.cut]).toEqual([MAX_TASKS, 103 - MAX_TASKS])
+  // A tarefa aberta do líder não sai no corte.
+  expect(o.tasks.some(t => t.agent === LEAD && t.end === 0)).toBe(true)
+
+  for (const span of [4_000, 9_000, 61_000, 16 * 60_000, 5 * 3_600_000]) {
+    expect(ticks(span).length).toBeGreaterThanOrEqual(3)
+    expect(ticks(span).length).toBeLessThanOrEqual(5)
+  }
+})
+
+test('o número do agente no papel não muda quando o outro sai', async () => {
+  const team = defaultTeam()
+  let m = room(sub('a', 1), sub('b', 2))
+  expect([titles(team, m).a, titles(team, m).b]).toEqual(['Dev Backend', 'Dev Backend 2'])
+  const { a: _gone, ...rest } = m
+  expect(titles(team, rest).b).toBe('Dev Backend 2')
+  // O próximo pega o menor número livre.
+  m = seatAgent(rest, sub('c', 3))
+  expect(titles(team, m).c).toBe('Dev Backend')
+})
+
+test('sala compacta: palco, fileira de baixo e líder parado com mesas trabalhando', async () => {
+  const team = defaultTeam()
+  const many = (n: number) => room(...Array.from({ length: n }, (_, i) => sub(`s${i}`, i + 1)))
+  const spots = (n: number, cols = 4) => drawRoom(team, many(n), undefined, cols).spots
+  // Com n mesas trabalhando há n + 1 no palco e 4 papéis livres (5 sem ninguém).
+  const stageRows = (n: number, cols = 4) => new Set(spots(n, cols).list.filter(s => s.h > 36).map(s => s.y)).size
+  expect(spots(0).list.length).toBe(1 + 5)
+  expect(spots(3).list.length).toBe(4 + 4)
+  expect([stageRows(3), stageRows(4), stageRows(5), stageRows(3, 2)]).toEqual([1, 2, 2, 2])
+  expect(drawRoom(team, many(3)).svg).toContain('class="flow"')
+  expect(drawRoom(team, many(4)).svg).not.toContain('class="flow"')
+  const full = drawRoom(team, many(13))
+  expect(full.spots.list.filter(s => s.h > 36).length).toBe(12)
+  expect(full.svg).toContain('+2 trabalhando (veja a lista)')
+  expect([spots(1, 2).w, spots(1, 3).w, spots(1).w]).toEqual([380, 570, 760])
+  expect(spots(2).list.map(s => s.row)).toContain('dev-backend#2')
+
+  // Fileira: entregue, várias entregas e interrompido, pelo que está no pedido.
+  let o = emptyOrder()
+  const done = (id: string, role: string, roleName: string, at: number, aborted = false) => {
+    o = openTask(o, sub(id, at, { role, roleName }), at)
+    o = closeTask(o, id, at + 1, { aborted })
+  }
+  done('q', 'qa', 'QA', 10)
+  done('d1', 'documentador', 'Documentador', 20)
+  done('d2', 'documentador', 'Documentador', 30)
+  done('f', 'dev-frontend', 'Dev Frontend', 40, true)
+  done('t', 'tmp-qa-android', 'QA Android', 50)
+  const svg = drawRoom(team, room(), o).svg
+  for (const text of ['✓ entregue', '✓ 2 entregas', 'interrompido', 'livre', 'QA Android']) expect(svg).toContain(text)
+
+  // Turno do líder acabou e os agentes seguem: ele está delegando, na lista e no desenho.
+  const m = many(2)
+  expect(roster(team, m)[0]?.activity).toBe('delegando')
+  expect(roster(team, m)[0]?.detail).toBe('2 mesas em curso')
+  expect(drawRoom(team, m).svg).toContain('2 mesas em curso')
+  expect(roster(team, many(1))[0]?.detail).toBe('1 mesa em curso')
+  expect(roster(team, many(0))[0]?.activity).toBe('ocioso')
+})
+
+test('andamento de ponta a ponta: tarefas, retomada de quem já saiu e retrato sem o texto do pedido', async ($, on) => {
+  const writes = new Map<string, string>()
+  const clock = session(on, { writes })
+  on('tool.call', async () => ({ result: 'ok' }) as never)
+  on('agent.spawn', async () => ({ model: 'claude-sonnet-5-5', agentId: 'ag-1' }))
+  on('prompt.submit', async (_$, e) => ({ text: e.text }) as never)
+  const pane = await $.ui.mount(DESKTOP)
+  const snap = async () => {
+    await clock.advance(1_600)
+    const raw = [...writes].filter(([path]) => /sess-1\.json$/.test(path)).pop()?.[1] ?? '{}'
+    return { raw, data: JSON.parse(raw) }
+  }
+  const done = (turnId: string, agentId?: string) =>
+    $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, turnId, reason: 'answer', usage: USAGE, ...(agentId ? { agentId } : {}) })
+  await $.session.start({ cwd: 'D:/proj', surface: 'desktop', isInteractive: true } as never)
+  expect((await snap()).data.order).toBeUndefined()
+
+  await $.turn.start({ text: 'segredo 9999', turnId: 't-1' })
+  const first = (await snap()).data.order.start
+  await $.agent.spawn(spawnArgs('1', 'Dev Backend: criar a rota'))
+  await done('t-1')
+  expect(await pane.find({ type: 'Text', text: /Andamento|criar a rota/ })).toBeDefined()
+  expect((await pane.findAll({ type: 'Svg' })).length).toBe(2)
+
+  // Aviso e mensagem nova com a mesa trabalhando: o pedido continua.
+  await clock.advance(5_000)
+  await $.turn.start({ text: '<task-notification>x</task-notification>', turnId: 't-2' })
+  await done('t-2')
+  await $.turn.start({ text: 'e os testes?', turnId: 't-3' })
+  await done('t-3')
+  await done('s-1', 'ag-1')
+  let { data, raw } = await snap()
+  expect(data.order.start).toBe(first)
+  expect(raw).not.toContain('9999')
+  expect(data.order.rows.map((r: { key: string }) => r.key)).toEqual(['lead', 'dev-backend#1'])
+  expect(data.order.rows[0].tasks.length).toBe(3)
+  expect(data.order.rows[1].tasks[0]).toMatchObject({ label: 'criar a rota', tokens: 1_700 })
+  expect(data.order.rows[1].tasks[0].end).toBeGreaterThan(0)
+  expect([data.svgSm.includes('viewBox="0 0 380'), data.spots.w, data.spotsSm.w]).toEqual([true, 760, 380])
+
+  // Sai da sala e volta (SendMessage): mesmo papel e nome, outra tarefa na mesma linha.
+  await clock.advance(30_000)
+  await $.turn.start({ text: 'ajuste a rota', turnId: 's-2', agentId: 'ag-1' } as never)
+  data = (await snap()).data
+  expect(data.agents.some((a: { title: string }) => a.title === 'Dev Backend')).toBe(true)
+  expect(data.order.rows[1].tasks.length).toBe(2)
+  expect(data.order.rows[1].tasks[1]).toMatchObject({ label: 'criar a rota', end: 0 })
+  expect(data.busy).toBe(2)
+  await done('s-2', 'ag-1')
+
+  // Acordado pelo aviso de um comando que ele deixou em segundo plano: a mesma tarefa, não outra entrega.
+  await $.turn.start({ text: '<task-notification>x</task-notification>', turnId: 's-3', agentId: 'ag-1' } as never)
+  data = (await snap()).data
+  expect(data.order.rows[1].tasks.length).toBe(2)
+  expect(data.order.rows[1].tasks[1].end).toBe(0)
+  await done('s-3', 'ag-1')
+  data = (await snap()).data
+  expect(data.order.rows[1].tasks[1]).toMatchObject({ tokens: 3_400 })
+
+  // Sem mesa trabalhando, a próxima mensagem de pessoa começa outro pedido; um aviso, não.
+  await $.prompt.submit({ text: 'aviso', origin: { kind: 'task-notification' }, wait: false } as never)
+  await $.turn.start({ text: 'aviso de agente', turnId: 't-4' })
+  expect((await snap()).data.order.start).toBe(first)
+  await done('t-4')
+  await clock.advance(1_000)
+  await $.turn.start({ text: 'agora outra coisa', turnId: 't-5' })
+  data = (await snap()).data
+  expect(data.order.start).toBeGreaterThan(first)
+  expect(data.order.rows.length).toBe(1)
+  await pane.press({ key: 'reset' })
+  expect((await snap()).data.order).toBeUndefined()
+  await pane.unmount()
+})
+
+test('emoji cortado ao meio e código de cor não estragam o desenho', () => {
+  expect(clip('aaa😀b', 5)).toBe('aaa…')
+  expect(clip('aaa😀b', 6)).toBe('aaa😀b')
+  const lead = (detail: string) => ({ [LEAD]: { ...emptyLead(), activity: 'comando' as const, detail } })
+  for (const cols of [4, 2]) {
+    const { svg } = drawRoom(defaultTeam(), lead('$ ' + 'a'.repeat(21) + '😀 fim'), undefined, cols)
+    // o painel põe o desenho num endereço, e meio emoji lança erro aqui
+    expect(() => encodeURIComponent(svg)).not.toThrow()
+    const cor = drawRoom(defaultTeam(), lead('$ \u001b[31merro\ud83d'), undefined, cols).svg
+    expect(cor).toContain('[31merro')
+    expect(cor).not.toContain('\u001b')
+    expect(() => encodeURIComponent(cor)).not.toThrow()
+  }
 })

@@ -77,7 +77,7 @@ Mostre o modelo na proposta, para o usuário poder trocar. Se ele citar um segme
 1. **Montar o JSON** da equipe conforme `references/mesas.md`:
    - `lider` = Tech Lead (Opus), salvo outro pedido;
    - em cada mesa: `nome` (até 22 caracteres), `modelo`, `palavras` (5 a 12 começos de palavra, minúsculas e sem acento, em português e em inglês) e `apelidos` se ajudarem;
-   - as duas mesas mais usadas vêm primeiro, porque ficam ao lado do líder.
+   - a ordem da lista é a ordem das mesas no desenho: ponha primeiro as mais usadas.
 
    Grave num arquivo temporário (a pasta de rascunho da sessão ou a pasta temporária do sistema), não no destino: quem valida e grava é o instalador.
 
@@ -138,9 +138,9 @@ O plugin já entrega estas regras ao Tech Lead em cada conversa. Siga-as também
 
   É assim que o agente senta na mesa certa.
 - **Quantas mesas usar.** Use as que o projeto precisar.
-  - Faltou especialidade: papel temporário com a description "Novo Papel: tarefa" (ex.: "QA Android: testar o login"). A mesa abre na hora e some ao terminar.
+  - Faltou especialidade: papel temporário com a description "Novo Papel: tarefa" (ex.: "QA Android: testar o login"). A mesa abre na hora e, ao terminar, desce para a fileira de baixo até o próximo pedido.
   - Especialidade recorrente ou projeto grande: mesa fixa no `.claude/sala-agentes.json` do projeto, até 11 mesas.
-  - Vários agentes do mesmo papel ao mesmo tempo sentam em mesas extras.
+  - Vários agentes do mesmo papel ao mesmo tempo ganham cada um a sua mesa ("Dev Backend" e "Dev Backend 2").
 - **Mensagens do plugin.** As que começam com "[Sala dos Agentes]" vêm do plugin, não do usuário.
 
 Exemplos de chamadas, como a sala escolhe a mesa e todos os comandos estão em `references/uso-da-sala.md`.

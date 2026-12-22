@@ -1,8 +1,8 @@
-import type { Activity, AgentRow, Team, TrailItem } from '../types'
-import { clip, isActive, isTempRole, LEAD } from './team'
+import type { Activity, AgentRow, Order, OrderTask, Team, TrailItem } from '../types'
+import { byOrder, clip, isActive, isTempRole, lanes, LEAD } from './team'
 
 // Paleta Squadesk: dourado, grafite quente, laranja de atenção.
-const C = {
+export const C = {
   bg: '#161513',
   tile: '#1E1C19',
   wall: '#100F0D',
@@ -40,7 +40,22 @@ export const STATUS: Record<Activity, { label: string; color: string }> = {
   concluido: { label: 'concluído', color: C.green },
 }
 
-// Cabelo e pele: o líder usa o primeiro; cada papel e cada mesa extra, um dos outros.
+type Look = { hair: string; skin: string }
+
+type Desk = {
+  x: number
+  y: number
+  title: string
+  model: string
+  activity: Activity
+  detail: string
+  look: Look
+  agent: AgentRow
+  isLead: boolean
+  tokens: number
+}
+
+// Cabelo e pele: o líder usa o primeiro; cada papel e cada agente a mais num papel, um dos outros.
 const LOOKS = [
   { hair: '#3B2F2A', skin: '#E9CFA9' },
   { hair: '#C9A24B', skin: '#E2BE96' },
@@ -56,15 +71,18 @@ function lookAt(i: number): { hair: string; skin: string } {
   return LOOKS[1 + (i % (LOOKS.length - 1))] ?? { hair: '#3B2F2A', skin: '#E9CFA9' }
 }
 
-// Grade da sala: 3 colunas; o líder no meio da 1ª fileira, os papéis em volta e abaixo.
-const COLS = [130, 380, 630]
-const ROW0 = 178
-const ROW_GAP = 198
-const EXTRA_GAP = 36
-export const MAX_EXTRAS = 9
-// Escala dos personagens e mesas em torno do ponto da mesa; largura da cena.
-const S = 1.35
-const W = 760
+// Sala compacta: mesa só para o líder e quem está no palco; os outros numa fileira embaixo.
+// Largura da cena = CELL × colunas (4, 3 ou 2).
+const CELL = 190
+// Escala dos personagens e mesas em torno do ponto da mesa.
+const S = 1.2
+// Altura do cabeçalho, de cada fileira do palco e do ponto da mesa dentro dela.
+const TOP = 58
+const ROW_H = 236
+const DESK_Y = 112
+export const MAX_DESKS = 12
+const TAG_MAX = 23
+const SEAT_H = 42
 
 export function emptyLead(): AgentRow {
   return {
@@ -207,8 +225,10 @@ export function trailText(trail: readonly TrailItem[], perOp = 3): string {
     .join(' · ')
 }
 
-function esc(text: string): string {
+/** Texto para dentro do SVG. Sem caracteres de controle (cor de terminal) nem meio emoji, que o invalidam. */
+export function esc(text: string): string {
   return text
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]|\p{Cs}/gu, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -226,27 +246,29 @@ function isBusy(activity: Activity): boolean {
   return activity !== 'livre' && activity !== 'ocioso' && activity !== 'concluido'
 }
 
-// A mesa do papel primeiro, depois por ordem de chegada.
-function byOrder(a: AgentRow, b: AgentRow): number {
-  return (a.desk === -1 ? 0 : 1) - (b.desk === -1 ? 0 : 1) || a.born - b.born
-}
-
 /**
- * Nome de cada agente na sala: o do papel; quem chegou depois num papel ocupado ganha número
+ * Nome de cada agente na sala: o do papel; quem chegou num papel ocupado ganha um número fixo
  * ("Dev Backend 2").
  */
 export function titles(team: Team, agents: Record<string, AgentRow>): Record<string, string> {
   const out: Record<string, string> = { [LEAD]: team.lead.name }
-  const groups = new Map<string, AgentRow[]>()
+  const numbers = lanes(agents)
   for (const a of Object.values(agents)) {
     if (a.id === LEAD) continue
-    groups.set(a.role, [...(groups.get(a.role) ?? []), a])
-  }
-  for (const [roleId, list] of groups) {
-    const name = team.roles.find(r => r.id === roleId)?.name ?? list[0]?.roleName ?? 'Agente'
-    list.sort(byOrder).forEach((a, i) => (out[a.id] = i === 0 ? name : `${name} ${i + 1}`))
+    const name = team.roles.find(r => r.id === a.role)?.name ?? (a.roleName || 'Agente')
+    const n = numbers[a.id] ?? 1
+    out[a.id] = n > 1 ? `${name} ${n}` : name
   }
   return out
+}
+
+/** O líder como a sala o mostra: parado com mesas trabalhando (Agent em segundo plano), está delegando. */
+export function leadView(agents: Record<string, AgentRow>): AgentRow {
+  const lead = agents[LEAD] ?? emptyLead()
+  if (lead.activity !== 'ocioso') return lead
+  const n = Object.values(agents).filter(a => a.id !== LEAD && isActive(a)).length
+  if (n === 0) return lead
+  return { ...lead, activity: 'delegando', detail: `${n} ${n === 1 ? 'mesa' : 'mesas'} em curso` }
 }
 
 export type RosterLine = {
@@ -285,10 +307,12 @@ export function roster(team: Team, agents: Record<string, AgentRow>): RosterLine
     trail: a.trail ?? [],
     temp: isTempRole(a.role),
   })
-  const lines: RosterLine[] = [line(agents[LEAD] ?? emptyLead(), team.lead.model)]
+  const lines: RosterLine[] = [line(leadView(agents), team.lead.model)]
+  const numbers = lanes(agents)
+  const byLane = (a: AgentRow, b: AgentRow) => (numbers[a.id] ?? 1) - (numbers[b.id] ?? 1) || byOrder(a, b)
   const others = Object.values(agents).filter(a => a.id !== LEAD)
   for (const role of team.roles) {
-    const mine = others.filter(a => a.role === role.id).sort(byOrder)
+    const mine = others.filter(a => a.role === role.id).sort(byLane)
     if (mine.length === 0)
       lines.push({
         key: role.id,
@@ -310,97 +334,6 @@ export function roster(team: Team, agents: Record<string, AgentRow>): RosterLine
   const known = new Set(team.roles.map(r => r.id))
   for (const a of others.filter(a => !known.has(a.role)).sort(byOrder)) lines.push(line(a, ''))
   return lines
-}
-
-export type Desk = {
-  key: string
-  x: number
-  y: number
-  title: string
-  model: string
-  activity: Activity
-  look: { hair: string; skin: string }
-  agent?: AgentRow
-  isLead: boolean
-  tokens: number
-}
-
-export type Plan = { desks: Desk[]; height: number; extrasY: number; hidden: number }
-
-/** Onde fica cada mesa: líder, uma por papel e as extras (agente a mais num papel ocupado). */
-export function plan(team: Team, agents: Record<string, AgentRow>): Plan {
-  const names = titles(team, agents)
-  const lead = agents[LEAD] ?? emptyLead()
-  const desks: Desk[] = [
-    {
-      key: LEAD,
-      x: 380,
-      y: ROW0,
-      title: team.lead.name,
-      model: lead.model || team.lead.model,
-      activity: lead.activity,
-      look: LOOKS[0] ?? lookAt(0),
-      agent: lead,
-      isLead: true,
-      tokens: lead.tokens ?? 0,
-    },
-  ]
-  const others = Object.values(agents).filter(a => a.id !== LEAD)
-  let lastRow = 0
-  team.roles.forEach((role, i) => {
-    const col = i < 2 ? (i === 0 ? 0 : 2) : (i - 2) % 3
-    const row = i < 2 ? 0 : 1 + Math.floor((i - 2) / 3)
-    lastRow = Math.max(lastRow, row)
-    const agent = others.find(a => a.role === role.id && a.desk === -1)
-    desks.push({
-      key: role.id,
-      x: COLS[col] ?? 130,
-      y: ROW0 + row * ROW_GAP,
-      title: agent ? (names[agent.id] ?? role.name) : role.name,
-      model: agent?.model || role.model,
-      activity: agent?.activity ?? 'livre',
-      look: lookAt(i),
-      agent,
-      isLead: false,
-      tokens: agent?.tokens ?? 0,
-    })
-  })
-
-  // Mesas extras: agente a mais num papel ocupado, ou de um papel que saiu da equipe.
-  const known = new Set(team.roles.map(r => r.id))
-  const extras = others.filter(a => a.desk >= 0 || !known.has(a.role)).sort((x, y) => x.born - y.born)
-  const taken = new Set(extras.filter(a => a.desk >= 0).map(a => a.desk))
-  let free = 0
-  const extrasY = extras.length > 0 ? ROW0 + (lastRow + 1) * ROW_GAP + EXTRA_GAP : 0
-  let hidden = 0
-  let bottom = ROW0 + lastRow * ROW_GAP
-  for (const a of extras) {
-    let k = a.desk
-    if (k < 0) {
-      while (taken.has(free)) free++
-      taken.add(free)
-      k = free
-    }
-    if (k >= MAX_EXTRAS) {
-      hidden++
-      continue
-    }
-    const y = extrasY + Math.floor(k / 3) * ROW_GAP
-    bottom = Math.max(bottom, y)
-    desks.push({
-      key: a.id,
-      x: COLS[k % 3] ?? 130,
-      y,
-      title: names[a.id] ?? a.roleName,
-      model: a.model,
-      activity: a.activity,
-      look: lookAt(hash(a.id)),
-      agent: a,
-      isLead: false,
-      tokens: a.tokens ?? 0,
-    })
-  }
-  return { desks, height: bottom + 96, extrasY, hidden }
 }
 
 export function summary(team: Team, agents: Record<string, AgentRow>): string {
@@ -599,114 +532,252 @@ function station(desk: Desk): string {
   const label = (dy: number, size: number, weight: number, color: string, text: string) =>
     `<text x="${x}" y="${y + dy}" text-anchor="middle" font-size="${size}" font-weight="${weight}" fill="${color}" ${HALO}>${text}</text>`
   const model = desk.model ? ` <tspan fill="${body}">· ${esc(desk.model)}</tspan>` : ''
-  // Tokens gastos, pintados na frente da mesa (não muda a altura das fileiras).
+  // Tokens gastos, pintados na frente da mesa.
   const spent =
     desk.tokens > 0
-      ? `<text x="${x}" y="${y + 14}" text-anchor="middle" font-size="11" font-weight="600" fill="${C.goldLight}" opacity=".9">${esc(fmtTokens(desk.tokens))} tokens</text>`
+      ? `<text x="${x}" y="${y + 12}" text-anchor="middle" font-size="11" font-weight="600" fill="${C.goldLight}">${esc(fmtTokens(desk.tokens))} tokens</text>`
       : ''
+  // Etiqueta com o que a mesa toca agora.
+  const what = clip(desk.detail.replace(/^\$ /, ''), TAG_MAX)
+  const tagW = Math.round(what.length * 6.7 + 18)
+  const tag = what
+    ? `<rect x="${x - tagW / 2}" y="${y + 74}" width="${tagW}" height="22" rx="4" fill="${C.bubble}" stroke="#34302A"/>` +
+      `<text x="${x}" y="${y + 89}" text-anchor="middle" font-size="11" font-family="Consolas, Menlo, monospace" fill="#D9CFBF">${esc(what)}</text>`
+    : ''
 
   return (
-    `<g opacity="${activity === 'livre' ? 0.55 : 1}">` +
+    `<g>` +
     `<g transform="translate(${x} ${y}) scale(${S}) translate(${-x} ${-y})">${figure}</g>` +
     spent +
-    label(50, 17, 700, C.text, esc(clip(desk.title, 20))) +
-    label(71, 14, 500, status.color, `● ${esc(status.label)}${model}`) +
+    label(46, 14, 700, C.text, esc(clip(desk.title, 22))) +
+    label(64, 12, 500, status.color, `${esc(status.label)}${model}`) +
+    tag +
     `</g>`
   )
 }
 
-// Linha tracejada de quem delegou (o líder ou outro agente) até cada agente trabalhando.
-function link(from: Desk, to: Desk): string {
-  let d: string
-  if (from.y === to.y) {
-    const side = to.x < from.x ? -1 : 1
-    const x1 = from.x + side * 76
-    const x2 = to.x - side * 76
-    d = `M${x1} ${from.y + 8} Q${(x1 + x2) / 2} ${from.y + 30} ${x2} ${to.y + 8}`
-  } else {
-    const x1 = from.x + Math.max(-50, Math.min(50, (to.x - from.x) * 0.25))
-    const y1 = from.y + 24
-    const x2 = to.x - 17 * S
-    const y2 = to.y - 84
-    d = `M${x1} ${y1} Q${(x1 + x2) / 2} ${y1 + 40} ${x2} ${y2}`
+/**
+ * Quem tem mesa: o líder e depois os subagentes presentes, na ordem da equipe e, por último, os
+ * temporários por chegada. Passando de MAX_DESKS, quem já concluiu sai primeiro.
+ */
+export function stage(team: Team, agents: Record<string, AgentRow>): { rows: AgentRow[]; hidden: number } {
+  const numbers = lanes(agents)
+  const rank = (a: AgentRow) => {
+    const i = team.roles.findIndex(r => r.id === a.role)
+    return i < 0 ? team.roles.length : i
   }
-  return `<path class="flow" d="${d}" fill="none" stroke="${C.gold}" stroke-width="2" stroke-dasharray="5 9" opacity=".6"/>`
+  const sorted = Object.values(agents)
+    .filter(a => a.id !== LEAD)
+    .sort((a, b) => {
+      const x = rank(a)
+      const by = x - rank(b)
+      if (by !== 0) return by
+      if (x === team.roles.length) return a.born - b.born
+      return (numbers[a.id] ?? 1) - (numbers[b.id] ?? 1) || byOrder(a, b)
+    })
+  const room = MAX_DESKS - 1
+  const kept = new Set([...sorted.filter(isActive), ...sorted.filter(a => !isActive(a))].slice(0, room))
+  return {
+    rows: [leadView(agents), ...sorted.filter(a => kept.has(a))],
+    hidden: sorted.filter(a => isActive(a) && !kept.has(a)).length,
+  }
 }
 
-function links(desks: Desk[]): string {
+// Cabo tracejado no chão, por baixo das etiquetas, de quem delegou até cada mesa trabalhando.
+function cable(from: Desk, to: Desk, nested: boolean): string {
+  const dir = to.x > from.x ? 1 : -1
+  const x1 = from.x + (nested ? dir * 14 : 0)
+  const x2 = to.x - (nested ? dir * 14 : 0)
+  const z = from.y + 97
+  const b = from.y + (nested ? 123 : 114)
+  return (
+    `<path class="flow" d="M${x1} ${z} V${b - 8} Q${x1} ${b} ${x1 + dir * 8} ${b} H${x2 - dir * 8} Q${x2} ${b} ${x2} ${b - 8} V${z}" ` +
+    `fill="none" stroke="${C.gold}" stroke-width="1.5" stroke-dasharray="5 9" opacity=".7"/>`
+  )
+}
+
+function cables(desks: Desk[]): string {
   const lead = desks[0]
   if (!lead) return ''
-  const byAgent = new Map<string, Desk>()
-  for (const d of desks) if (d.agent) byAgent.set(d.agent.id, d)
+  const byAgent = new Map(desks.map(d => [d.agent.id, d]))
   return desks
-    .filter(d => !d.isLead && d.agent && isActive(d.agent))
-    .map(d => link(byAgent.get(d.agent?.parent ?? '') ?? lead, d))
+    .filter(d => !d.isLead && isActive(d.agent))
+    .map(d => {
+      const parent = d.agent.parent ? byAgent.get(d.agent.parent) : undefined
+      return cable(parent ?? lead, d, parent !== undefined)
+    })
     .join('')
 }
 
-function decor(height: number): string {
-  const plant = (px: number, py: number) =>
+function plant(px: number, py: number): string {
+  return (
     `<rect x="${px - 9}" y="${py}" width="18" height="16" rx="3" fill="#4F4234"/>` +
     `<circle cx="${px - 6}" cy="${py - 4}" r="8" fill="#3E6B47"/><circle cx="${px + 6}" cy="${py - 6}" r="8" fill="#4C7F55"/>` +
     `<circle cx="${px}" cy="${py - 13}" r="8" fill="#5A9163"/>`
-  const window = (wx: number) =>
+  )
+}
+
+function cityWindow(wx: number): string {
+  return (
     `<rect x="${wx}" y="9" width="74" height="36" rx="3" fill="#0D1420" stroke="#2A2824" stroke-width="2"/>` +
     `<path d="M${wx + 37} 9 v36" stroke="#2A2824" stroke-width="2"/>` +
     `<rect x="${wx + 8}" y="31" width="6" height="14" fill="#151D2B"/><rect x="${wx + 18}" y="25" width="9" height="20" fill="#151D2B"/>` +
     `<rect x="${wx + 44}" y="28" width="8" height="17" fill="#151D2B"/><rect x="${wx + 56}" y="22" width="10" height="23" fill="#151D2B"/>` +
     `<rect x="${wx + 20}" y="28" width="2" height="2" fill="${C.gold}" opacity=".8"/><rect x="${wx + 59}" y="26" width="2" height="2" fill="${C.gold}" opacity=".8"/>` +
     `<rect x="${wx + 46}" y="33" width="2" height="2" fill="${C.gold}" opacity=".6"/>`
-  return (
-    window(300) +
-    window(456) +
-    `<ellipse cx="380" cy="${ROW0 + 12}" rx="130" ry="40" fill="${C.gold}" opacity=".05"/>` +
-    plant(26, height - 20) +
-    plant(734, height - 20)
   )
 }
 
-function extrasDivider(layout: Plan): string {
-  if (!layout.extrasY) return ''
-  const y = layout.extrasY - 130
-  const hidden = layout.hidden
-    ? `<text x="736" y="${y - 7}" text-anchor="end" font-size="12" fill="${C.orange}">+${layout.hidden} sem mesa (veja a lista)</text>`
-    : ''
+type Seat = { role: string; name: string; model: string; status: string; color: string; look: Look }
+
+// A fileira de baixo: um lugar por papel da equipe sem ninguém no palco, mais os temporários que já
+// entregaram neste pedido.
+function shelf(team: Team, onStage: Set<string>, order: Order | undefined): Seat[] {
+  const tasks = order?.tasks.filter(t => t.role !== LEAD) ?? []
+  const seat = (role: string, name: string, model: string, look: Look): Seat => {
+    const mine = tasks.filter(t => t.role === role && t.end > 0).sort((a, b) => a.end - b.end)
+    const last: OrderTask | undefined = mine[mine.length - 1]
+    const done = mine.filter(t => !t.aborted).length
+    const [status, color] = last?.aborted
+      ? ['interrompido', C.orange]
+      : done > 1
+        ? [`✓ ${done} entregas`, C.green]
+        : done === 1
+          ? ['✓ entregue', C.green]
+          : ['livre', C.dim]
+    return { role, name, model: last?.model || model, status, color, look }
+  }
+  const out = team.roles.flatMap((r, i) => (onStage.has(r.id) ? [] : [seat(r.id, r.name, r.model, lookAt(i))]))
+  const known = new Set(team.roles.map(r => r.id))
+  const temps = new Map<string, OrderTask>()
+  for (const t of tasks) if (t.end > 0 && !known.has(t.role) && !onStage.has(t.role)) temps.set(t.role, t)
+  for (const [role, t] of temps) out.push(seat(role, t.roleName, t.model, lookAt(hash(role))))
+  return out
+}
+
+function seatDraw(seat: Seat, x: number, y: number, w: number): string {
+  const body = MODEL_COLOR[seat.model] ?? C.dim
+  const model = seat.model ? ` <tspan fill="${C.dim}">· ${esc(seat.model)}</tspan>` : ''
   return (
-    `<path d="M24 ${y} H736" stroke="${C.deskEdge}" stroke-width="1" stroke-dasharray="3 6"/>` +
-    `<text x="24" y="${y - 7}" font-size="11.5" letter-spacing="1.5" fill="${C.dim}">MESAS EXTRAS</text>` +
-    hidden
+    `<rect x="${x}" y="${y}" width="${w}" height="36" rx="8" fill="${C.bg}" stroke="#2C2A25"/>` +
+    `<g transform="translate(${x + 6} ${y + 5})"><path d="M4 26 a9 9 0 0 1 18 0z" fill="${body}" opacity=".7"/>` +
+    `<circle cx="13" cy="11" r="7.5" fill="${seat.look.skin}"/>` +
+    `<path d="M5.5 10.5 a7.5 7.5 0 0 1 15 0 q-8 -3.5 -15 0z" fill="${seat.look.hair}"/></g>` +
+    `<text x="${x + 38}" y="${y + 16}" font-size="12" font-weight="600" fill="${C.text}">${esc(clip(seat.name, 20))}</text>` +
+    `<text x="${x + 38}" y="${y + 30}" font-size="11" fill="${seat.color}">${esc(seat.status)}${model}</text>`
   )
 }
 
-export function renderSvg(team: Team, agents: Record<string, AgentRow>): string {
-  const layout = plan(team, agents)
-  const H = layout.height
-  const all = Object.values(agents)
+function header(W: number, cols: number, agents: Record<string, AgentRow>): string {
+  const all = [leadView(agents), ...Object.values(agents).filter(a => a.id !== LEAD)]
   const busy = all.filter(a => isBusy(a.activity)).length
   const waiting = all.filter(a => a.activity === 'aprovacao').length
   const total = all.reduce((sum, a) => sum + (a.tokens ?? 0), 0)
+  const tokens = total > 0 ? `${esc(fmtTokens(total))} tokens` : ''
+  // Em 2 colunas não cabe o nome da sala ao lado dos avisos: só os tokens.
   const subtitle =
-    'SALA DOS AGENTES' +
-    (total > 0 ? `<tspan letter-spacing="0" fill="${C.goldLight}"> · ${esc(fmtTokens(total))} tokens</tspan>` : '')
-  const header =
+    cols <= 2
+      ? `<text x="24" y="47" fill="${C.goldLight}" font-size="12">${tokens}</text>`
+      : `<text x="24" y="47" fill="${C.dim}" font-size="12" letter-spacing="1.5">SALA DOS AGENTES` +
+        (tokens ? `<tspan letter-spacing="0" fill="${C.goldLight}"> · ${tokens}</tspan>` : '') +
+        `</text>`
+  return (
     `<rect width="${W}" height="56" rx="14" fill="${C.wall}"/><rect y="40" width="${W}" height="16" fill="${C.wall}"/>` +
     `<rect y="56" width="${W}" height="2" fill="${C.gold}" opacity=".55"/>` +
+    (cols >= 4 ? cityWindow(300) + cityWindow(456) : '') +
     `<text x="24" y="29" fill="url(#ng)" font-size="20" font-weight="700" letter-spacing="4">SQUADESK</text>` +
-    `<text x="24" y="47" fill="${C.dim}" font-size="12" letter-spacing="1.5">${subtitle}</text>` +
-    `<text x="736" y="28" text-anchor="end" font-size="15" font-weight="600" fill="${busy ? C.text : C.faint}">${busy} trabalhando</text>` +
-    `<text x="736" y="47" text-anchor="end" font-size="13" fill="${waiting ? C.orange : C.faint}">${waiting ? `${waiting} aguardando você` : 'nada pendente com você'}</text>`
-  return (
+    subtitle +
+    `<text x="${W - 24}" y="28" text-anchor="end" font-size="15" font-weight="600" fill="${busy ? C.text : C.faint}">${busy} trabalhando</text>` +
+    `<text x="${W - 24}" y="47" text-anchor="end" font-size="13" fill="${waiting ? C.orange : C.faint}">${waiting ? `${waiting} aguardando você` : 'nada pendente com você'}</text>`
+  )
+}
+
+/** Áreas de cada mesa e de cada lugar da fileira, nas unidades do viewBox (para o painel destacar). */
+export type Spots = { w: number; h: number; list: { row: string; x: number; y: number; w: number; h: number }[] }
+
+/** O desenho da sala com `cols` mesas por fileira (4, 3 ou 2) e onde cada coisa ficou nele. */
+export function drawRoom(
+  team: Team,
+  agents: Record<string, AgentRow>,
+  order?: Order,
+  cols = 4,
+): { svg: string; spots: Spots } {
+  const W = CELL * cols
+  const { rows: present, hidden } = stage(team, agents)
+  const names = titles(team, agents)
+  const numbers = lanes(agents)
+  const spots: Spots['list'] = []
+  const desks: Desk[] = present.map((a, i) => {
+    const row = Math.floor(i / cols)
+    const inRow = Math.min(cols, present.length - row * cols)
+    const x = W / 2 + ((i % cols) - (inRow - 1) / 2) * CELL
+    const y = TOP + row * ROW_H + DESK_Y
+    const isLead = a.id === LEAD
+    const role = team.roles.findIndex(r => r.id === a.role)
+    const n = numbers[a.id] ?? 1
+    const look = isLead ? (LOOKS[0] ?? lookAt(0)) : lookAt(role >= 0 ? role + 3 * (n - 1) : hash(a.id))
+    spots.push({ row: isLead ? LEAD : `${a.role}#${n}`, x: x - 90, y: y - 104, w: 180, h: 214 })
+    return {
+      x,
+      y,
+      title: names[a.id] ?? a.roleName,
+      model: a.model || (isLead ? team.lead.model : (team.roles[role]?.model ?? '')),
+      activity: a.activity,
+      detail: a.detail,
+      look,
+      agent: a,
+      isLead,
+      tokens: a.tokens ?? 0,
+    }
+  })
+
+  const stageRows = Math.ceil(desks.length / cols)
+  let bottom = TOP + stageRows * ROW_H
+  let more = ''
+  if (hidden > 0) {
+    more = `<text x="${W / 2}" y="${bottom + 16}" text-anchor="middle" font-size="12" fill="${C.orange}">+${hidden} trabalhando (veja a lista)</text>`
+    bottom += 28
+  }
+
+  const seats = shelf(team, new Set(present.filter(a => a.id !== LEAD).map(a => a.role)), order)
+  const cell = (W - 16) / cols
+  const seated = seats
+    .map((seat, i) => {
+      const x = 8 + (i % cols) * cell + 4
+      const y = bottom + 10 + Math.floor(i / cols) * SEAT_H
+      spots.push({ row: `${seat.role}#1`, x, y, w: cell - 8, h: 36 })
+      return seatDraw(seat, x, y, cell - 8)
+    })
+    .join('')
+  const divider = seats.length > 0 ? `<path d="M16 ${bottom + 1} H${W - 16}" stroke="#2C2A25"/>` : ''
+  const H = bottom + (seats.length > 0 ? 14 + Math.ceil(seats.length / cols) * SEAT_H : 8)
+
+  // Plantas só quando sobra canto na última fileira.
+  const last = desks[desks.length - 1]
+  const plants = last && desks.length - (stageRows - 1) * cols < cols ? plant(26, last.y + 8) + plant(W - 26, last.y + 8) : ''
+  const lead = desks[0]
+  const carpet = lead ? `<ellipse cx="${lead.x}" cy="${lead.y + 12}" rx="92" ry="34" fill="${C.gold}" opacity=".05"/>` : ''
+
+  const svg =
     // Largura grande de propósito: a superfície encolhe até caber no painel, mantendo a proporção.
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W * 2}" height="${H * 2}" font-family="Segoe UI, system-ui, sans-serif">` +
     `<defs><linearGradient id="ng" x1="0" x2="1"><stop offset="0" stop-color="#FECB81"/><stop offset=".5" stop-color="${C.gold}"/><stop offset="1" stop-color="#946930"/></linearGradient>` +
     `<pattern id="tile" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="${C.tile}" stroke-width="1"/></pattern></defs>` +
     `<style>${STYLE}</style>` +
     `<rect width="${W}" height="${H}" rx="14" fill="${C.bg}"/><rect width="${W}" height="${H}" rx="14" fill="url(#tile)"/>` +
-    header +
-    decor(H) +
-    extrasDivider(layout) +
-    links(layout.desks) +
-    layout.desks.map(station).join('') +
+    header(W, cols, agents) +
+    carpet +
+    plants +
+    // O cabo só quando o palco tem uma fileira: assim não cruza mesa nenhuma.
+    (stageRows === 1 ? cables(desks) : '') +
+    desks.map(station).join('') +
+    more +
+    divider +
+    seated +
     `</svg>`
-  )
+  return { svg, spots: { w: W, h: H, list: spots } }
+}
+
+export function renderSvg(team: Team, agents: Record<string, AgentRow>, order?: Order, cols = 4): string {
+  return drawRoom(team, agents, order, cols).svg
 }

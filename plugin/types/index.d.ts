@@ -70,6 +70,42 @@ export type AgentRow = {
   taskStart?: number
   /** Arquivos e comandos tocados na tarefa, mais recente por último. Ausente em linhas antigas. */
   trail?: TrailItem[]
+  /** Número fixo entre os agentes do mesmo papel (1, 2, 3...), dado ao sentar: o nome não muda quando outro sai. Ausente em linhas antigas. */
+  lane?: number
+}
+
+/** Intervalo em ms epoch; fim 0 = ainda aberto. */
+export type Span = [start: number, end: number]
+
+/** Uma tarefa do pedido atual: do momento em que a mesa a recebeu até entregar. No Tech Lead, um turno dele. */
+export type OrderTask = {
+  agent: string
+  /** Id do papel, ou 'lead'. */
+  role: string
+  roleName: string
+  lane: number
+  model: string
+  /** A tarefa recebida, sem o "Papel: " da frente; '' no Tech Lead (o texto do pedido não sai do PC). */
+  label: string
+  start: number
+  /** 0 = em curso. */
+  end: number
+  /** Tokens (entrada + saída), somados ao fim de cada turno. */
+  tokens: number
+  /** Trechos aguardando o usuário (aprovação ou pergunta). */
+  waits: Span[]
+  /** Só no Tech Lead: trechos parado à espera das mesas (Agent em primeiro plano). */
+  away?: Span[]
+  aborted?: boolean
+}
+
+/** O pedido atual: começa numa mensagem do usuário sem mesa trabalhando e vale até o próximo pedido. */
+export type Order = {
+  /** 0 = nenhum pedido ainda. */
+  start: number
+  tasks: OrderTask[]
+  /** Tarefas mais antigas descartadas pelo limite. */
+  cut: number
 }
 
 export type LogLine = { at: number; text: string }
@@ -117,6 +153,8 @@ declare module 'claude-code' {
       others: OtherChat[]
       /** Links do painel na rede, lidos do web.json do servidor. */
       web: string[]
+      /** Tarefas do pedido atual, para o "Andamento do pedido". */
+      order: Order
       /** Relógio dos cronômetros da lista (atualiza a cada 15 s). */
       tick: number
       /** A equipe já foi lida uma vez nesta sessão (mudanças depois disso avisam o Tech Lead). */

@@ -7,7 +7,7 @@ Toda decisão de arquitetura ou tecnologia ganha uma entrada. Crie o ADR a parti
 
 As decisões 0002 a 0006 foram tomadas antes de o vault existir. Elas foram registradas aqui em 2026-11-03, com a data em que passaram a valer.
 
-Próximo número: **ADR-0010**
+Próximo número: **ADR-0011**
 
 | ADR | Data | Decisão | Status |
 |---|---|---|---|
@@ -20,6 +20,7 @@ Próximo número: **ADR-0010**
 | ADR-0007 | 2026-11-11 | Tokens separados em campos novos; o total e a sua regra não mudam | Aceito |
 | ADR-0008 | 2026-11-17 | A mesa mostra o modelo em uso, lido do motor a cada passo; sem mesa a mais para o modelo forte | Aceito |
 | ADR-0009 | 2026-11-26 | No Windows, o instalador liga o painel pelo Explorer, fora do job de quem o rodou | Aceito |
+| ADR-0010 | 2026-12-22 | Sala compacta e andamento do pedido, a partir das tarefas que a sala já recebe | Aceito |
 
 ## ADR-0001 - Adotar o método tech-lead-vault
 - **Data:** 2026-11-03
@@ -133,3 +134,24 @@ Próximo número: **ADR-0010**
 - **Consequências:**
   - quem religa o painel à mão no Windows deve usar o Explorer (dois cliques no `.vbs`), não o terminal de um chat. O manual e o `publicar.mjs` dizem isso;
   - no macOS e no Linux nada muda: o `detached` já cria uma sessão própria.
+
+## ADR-0010 - Sala compacta e andamento do pedido
+- **Data:** 2026-12-22
+- **Status:** Aceito
+- **Contexto:** a sala respondia "quem está fazendo o quê agora", mas não "em que ponto o pedido está". As mesas livres ocupavam o mesmo espaço das ocupadas, e com 6 papéis a sala passava da tela. O agente sumia 15 s depois de entregar, sem deixar rastro do que fez. O dono quer ver se o Tech Lead pôs as mesas em paralelo ou fez tudo sozinho.
+- **Decisão:**
+  - **Mesa grande só para quem trabalha.** O Tech Lead e os agentes em curso ficam no palco. Os outros papéis ficam numa fileira embaixo, com "livre" ou "✓ entregue" até o próximo pedido.
+  - **O pedido guarda as suas tarefas.** Um pedido começa numa mensagem do usuário quando nenhuma mesa está trabalhando. Ele atravessa os turnos seguintes do Tech Lead (aviso de agente que terminou, continuação) e fica na tela até o próximo. A origem da mensagem vem do `prompt.submit`, que o plugin só observa.
+  - **Quadro e linha do tempo numa vista só.** Uma linha por mesa e uma barra por tarefa. O primeiro esboço tinha as duas separadas e repetia os mesmos dados.
+  - **Dois desenhos no retrato.** `svg` (760 de largura) e `svgSm` (380): o SVG entra na página como imagem e não sabe a largura da tela, e encolher o grande deixava o texto ilegível no celular.
+  - O texto do pedido do usuário continua fora do retrato. A linha do Tech Lead não tem rótulo.
+- **Alternativas:**
+  - coluna "Planejado", com o que ainda não foi delegado: depende de o Tech Lead anunciar o plano por uma ferramenta própria, o que gasta tokens. Fica para uma versão futura;
+  - cada mensagem do usuário começa um pedido novo: uma pergunta no meio do trabalho apagaria o andamento;
+  - o painel desenhar a sala: exigiria duas cópias do código de desenho.
+- **Consequências:**
+  - o retrato cresce (um desenho a mais e até 80 tarefas por pedido);
+  - o andamento é só do pedido atual; o histórico do dia continua no resumo;
+  - retratos 0.8.x não têm os campos novos: o painel esconde o andamento e usa o desenho antigo.
+
+  Contrato em `plugin/web/SNAPSHOT.md`.

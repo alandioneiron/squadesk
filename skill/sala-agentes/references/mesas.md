@@ -62,7 +62,7 @@ Campos:
 Regras:
 - De 1 a 11 mesas.
 - O nome é único. Nome com mais de 22 caracteres é cortado com reticências na sala. Nome repetido é recusado pelo `/sala mesa +` e pelo painel.
-- A ordem importa: as 2 primeiras mesas ficam ao lado do líder. Ponha primeiro as que mais vão trabalhar.
+- A ordem da lista é a ordem das mesas no desenho. Ponha primeiro as que mais vão trabalhar.
 - `_como_usar`, se existir, é só texto de instrução. A sala ignora.
 
 ## 2. Palavras e apelidos
@@ -135,7 +135,7 @@ Os nomes já cabem em 22 caracteres. As palavras estão em minúsculas e sem ace
 1. Pegue as N primeiras mesas da linha do tipo de projeto, na ordem.
 2. Se a linha tiver menos de N mesas, complete com estas, pulando as que já entraram: QA, Documentador, QA E2E, Revisor de Código, Dev Infra, Segurança.
 3. Com N maior ou igual a 3 e sem QA entre as escolhidas, troque a última por QA: toda equipe precisa de alguém que confira.
-4. A ordem final é a da linha. As 2 primeiras ficam ao lado do líder; por isso as linhas começam pelas mesas que mais trabalham.
+4. A ordem final é a da linha. As mesas aparecem no desenho nessa ordem; por isso as linhas começam pelas que mais trabalham.
 
 Exemplos:
 - App mobile com 4 mesas: Dev Mobile, Dev Backend, UX/UI Design, QA.

@@ -6,7 +6,8 @@ export const TEAM_FILE = 'sala-agentes.json'
 
 export function clip(text: string, max: number): string {
   const flat = text.replace(/\s+/g, ' ').trim()
-  return flat.length > max ? flat.slice(0, max - 1) + '…' : flat
+  // o corte pode cair no meio de um emoji: a metade que sobra não é um caractere válido
+  return flat.length > max ? flat.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : flat
 }
 
 /** Minúsculas e sem acento: "Serviço" e "servico" comparam igual. */
@@ -103,7 +104,7 @@ export function exampleFile(): string {
       _como_usar: [
         'Equipe da Sala dos Agentes. Salve como .claude/sala-agentes.json no projeto (vale só nele)',
         'ou em ~/.claude/sala-agentes.json (vale para todos). Mudanças valem no próximo pedido ou no /sala.',
-        'papeis: de 1 a 11, na ordem das mesas (as 2 primeiras ficam ao lado do líder).',
+        'papeis: de 1 a 11, na ordem em que as mesas aparecem.',
         'modelo: Opus, Sonnet, Haiku ou Fable; agentes desse modelo preferem esse papel.',
         'palavras: começos de palavra que puxam a tarefa para o papel (sem acento, minúsculas).',
         'apelidos: outros nomes do papel; citar o nome ou um apelido na tarefa manda direto para ele.',
@@ -307,9 +308,50 @@ export function pickRole(
   return candidates.reduce((a, b) => ((load[b.id] ?? 0) < (load[a.id] ?? 0) ? b : a))
 }
 
+// A mesa do papel primeiro, depois por ordem de chegada.
+export function byOrder(a: AgentRow, b: AgentRow): number {
+  return (a.desk === -1 ? 0 : 1) - (b.desk === -1 ? 0 : 1) || a.born - b.born
+}
+
+/**
+ * Número de cada subagente dentro do papel: o fixo (`lane`), dado ao sentar; linhas antigas sem ele
+ * ficam com os números livres, na ordem das mesas.
+ */
+export function lanes(agents: Record<string, AgentRow>): Record<string, number> {
+  const out: Record<string, number> = {}
+  const rows = Object.values(agents).filter(a => a.id !== LEAD)
+  const used = new Set<string>()
+  for (const a of rows) {
+    if (!a.lane) continue
+    out[a.id] = a.lane
+    used.add(`${a.role}#${a.lane}`)
+  }
+  for (const a of rows.filter(a => !a.lane).sort(byOrder)) {
+    let n = 1
+    while (used.has(`${a.role}#${n}`)) n++
+    used.add(`${a.role}#${n}`)
+    out[a.id] = n
+  }
+  return out
+}
+
+/** O número de um agente no papel: o que ele já tinha, se livre; senão o menor livre entre os ativos. */
+export function freeLane(agents: Record<string, AgentRow>, row: AgentRow): number {
+  const numbers = lanes(agents)
+  const used = new Set(
+    Object.values(agents)
+      .filter(a => a.id !== LEAD && a.id !== row.id && a.role === row.role && isActive(a))
+      .map(a => numbers[a.id] ?? 1),
+  )
+  if (row.lane && !used.has(row.lane)) return row.lane
+  let n = 1
+  while (used.has(n)) n++
+  return n
+}
+
 /**
  * Mesa de um agente novo do papel `role`: a do papel se estiver livre, senão a primeira mesa extra livre.
- * Agentes já concluídos não seguram mesa; quem estiver concluído na mesa escolhida sai da sala.
+ * Agentes já concluídos não seguram mesa; quem estiver concluído na mesa (ou no número) escolhido sai da sala.
  */
 export function seatAgent(agents: Record<string, AgentRow>, row: AgentRow): Record<string, AgentRow> {
   const others = Object.values(agents).filter(a => a.id !== LEAD && a.id !== row.id)
@@ -320,13 +362,16 @@ export function seatAgent(agents: Record<string, AgentRow>, row: AgentRow): Reco
     desk = 0
     while (used.has(desk)) desk++
   }
+  const lane = freeLane(agents, row)
+  const numbers = lanes(agents)
   const next: Record<string, AgentRow> = {}
   for (const [id, a] of Object.entries(agents)) {
     const sameDesk = desk === -1 ? a.desk === -1 && a.role === row.role : a.desk === desk
-    if (id !== LEAD && id !== row.id && sameDesk && !isActive(a)) continue
+    const sameLane = a.role === row.role && numbers[id] === lane
+    if (id !== LEAD && id !== row.id && (sameDesk || sameLane) && !isActive(a)) continue
     next[id] = a
   }
-  next[row.id] = { ...row, desk }
+  next[row.id] = { ...row, desk, lane }
   return next
 }
 
@@ -342,7 +387,7 @@ function list(value: unknown): string[] {
 export function teamToFile(team: Team): Record<string, unknown> {
   return {
     _como_usar: [
-      'Equipe da Sala dos Agentes deste projeto. Mesas na ordem dos papéis (as 2 primeiras ficam ao lado do líder).',
+      'Equipe da Sala dos Agentes deste projeto. As mesas aparecem na ordem dos papéis.',
       'Edite à mão, pelo /sala mesa + Nome | Modelo | palavras ou pelo painel web; o Tech Lead é avisado da nova formação.',
     ],
     lider: { nome: team.lead.name, modelo: team.lead.model },

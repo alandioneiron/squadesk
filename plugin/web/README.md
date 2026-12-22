@@ -17,6 +17,11 @@ Seletor no topo: **Lista**, **Mosaico**, **TV** (a escolha fica guardada no nave
 - **TV**: um chat por vez, troca sozinho a cada 5/10/20/30 s, para em quem aguarda você, botões pausar/anterior/próximo; letras grandes.
 - Mosaico e TV ocupam a janela inteira (sem rolagem). Chats parados (sem sinal) só aparecem na Lista.
 
+## Andamento do pedido e sala compacta
+- No detalhe da sala (Lista, painel do Mosaico e página de uma sala) e na TV (em tela baixa, só o resumo): uma linha por mesa que trabalhou no pedido, com as tarefas em barras (cor do modelo), a espera por você em tracejado, o tempo trabalhado e os tokens. As barras em curso crescem sozinhas; chat encerrado ou sem sinal fica congelado na última gravação. Retratos antigos (sem `order`) não mostram a seção.
+- Quadros estreitos usam o desenho de 380 de largura (`svgSm`); no Mosaico e na TV vale o desenho que sair maior sem cortar.
+- No detalhe, passar o mouse (ou tocar) numa mesa destaca a linha dela, e vice-versa. Quem está livre aparece no próprio desenho e sai da lista ao lado.
+
 ## Editor de mesas
 Botão **Mesas** (na sala escolhida) abre um painel para adicionar ou tirar papéis fixos da equipe do projeto daquele chat. Grava `<pasta do projeto>/.claude/sala-agentes.json` (cria a partir da equipe atual se ainda não existir); o Tech Lead do chat é avisado da nova formação no turno seguinte (a sala relê a equipe em até 10 s). Limites: 1 a 11 papéis, nome de 1 a 22 caracteres e único.
 - Só aparece e funciona abrindo o painel **no próprio computador** (localhost). Para liberar a edição pela LAN/VPN, ponha `"allowRemoteEdit": true` no `web.json` (vale em até 5 s, sem reiniciar).

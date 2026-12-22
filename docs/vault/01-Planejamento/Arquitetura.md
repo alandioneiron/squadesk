@@ -9,9 +9,10 @@ O caminho dos dados, desenhado, está no `docs/MANUAL.md`, seção 1. A tabela d
 
 ## Componentes
 - **Plugin** (`plugin/`): function hooks do Claude Code.
-  - `hooks/register.tsx`: eventos e comandos `/sala`. O `turn.step` fica no caminho de toda resposta: só lê o modelo e os tokens do passo e repassa o fluxo sem mexer (ADR-0008).
+  - `hooks/register.tsx`: eventos e comandos `/sala`. O `turn.step` fica no caminho de toda resposta: só lê o modelo e os tokens do passo e repassa o fluxo sem mexer (ADR-0008). O `prompt.submit` também só é observado, para saber se um turno veio de uma mensagem do usuário (ADR-0010).
   - `hooks/team.ts`: equipe; acha o papel pelo nome, apelido, palavras ou modelo, e cuida do papel temporário "Papel: tarefa".
-  - `hooks/room.ts`: desenho SVG e lista.
+  - `hooks/room.ts`: desenho SVG da sala compacta (palco e fileira, em 4, 3 ou 2 colunas) e lista.
+  - `hooks/order.ts`: as tarefas do pedido atual e o desenho do andamento; só funções puras (ADR-0010).
   - `hooks/live.ts`: retrato do chat para o painel e resumo do dia.
   - `hooks/guide.ts`: guia de delegação que o hook `prompt.context` põe no começo de cada conversa.
 - **Contrato do estado:** `plugin/types/index.d.ts`.

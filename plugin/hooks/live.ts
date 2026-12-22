@@ -1,5 +1,8 @@
-import type { AgentRow, Daily, LogLine, OtherChat, Team, TrailItem } from '../types'
-import { fmtByModel, fmtDuration, fmtTokens, localZone, renderSvg, roster, STATUS } from './room'
+import type { AgentRow, Daily, LogLine, Order, OtherChat, Team, TrailItem } from '../types'
+import { orderView } from './order'
+import type { OrderView } from './order'
+import { drawRoom, fmtByModel, fmtDuration, fmtTokens, localZone, roster, STATUS } from './room'
+import type { Spots } from './room'
 import { LEAD } from './team'
 
 // O retrato de um chat que o painel web e os outros chats leem (contrato em web/SNAPSHOT.md).
@@ -21,6 +24,12 @@ export type Snapshot = {
     roles: { name: string; model: string; keywords: string[]; aliases: string[] }[]
   }
   svg: string
+  /** A mesma sala com 2 mesas por fileira, para telas estreitas. */
+  svgSm?: string
+  spots?: Spots
+  spotsSm?: Spots
+  /** Tarefas do pedido atual; ausente antes do primeiro pedido. */
+  order?: OrderView
   busy: number
   waiting: number
   tokens: number
@@ -157,8 +166,11 @@ export function buildSnapshot(input: {
   agents: Record<string, AgentRow>
   log: LogLine[]
   daily: Daily
+  order?: Order
 }): Snapshot {
   const lines = roster(input.team, input.agents)
+  const wide = drawRoom(input.team, input.agents, input.order, 4)
+  const slim = drawRoom(input.team, input.agents, input.order, 2)
   const agents = lines.map(l => ({
     key: l.key,
     title: l.title,
@@ -194,7 +206,11 @@ export function buildSnapshot(input: {
       source: input.team.source,
       roles: input.team.roles.map(r => ({ name: r.name, model: r.model, keywords: r.keywords, aliases: r.aliases })),
     },
-    svg: renderSvg(input.team, input.agents),
+    svg: wide.svg,
+    svgSm: slim.svg,
+    spots: wide.spots,
+    spotsSm: slim.spots,
+    ...(input.order && input.order.start > 0 ? { order: orderView(input.order, input.team) } : {}),
     busy: agents.filter(a => busyActivity(a.activity)).length,
     waiting: agents.filter(a => a.activity === 'aprovacao').length,
     tokens: agents.reduce((sum, a) => sum + a.tokens, 0),

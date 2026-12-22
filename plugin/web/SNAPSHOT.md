@@ -27,6 +27,10 @@ type Snapshot = {
     roles: { name: string; model: string; keywords?: string[]; aliases?: string[] }[]  // keywords/aliases: o painel trata a falta como []
   }
   svg: string             // desenho da sala, SVG completo (viewBox 760 x altura variável)
+  svgSm?: string          // desde a 0.9.0: o mesmo desenho em 380 de largura (2 mesas por fileira), para telas e quadros estreitos. Ausente em retratos antigos: use `svg`
+  spots?: Spots           // desde a 0.9.0: onde cada mesa e cada lugar da fileira de baixo está em `svg`, nas unidades do viewBox
+  spotsSm?: Spots         // idem, para `svgSm`
+  order?: OrderView       // desde a 0.9.0: tarefas do pedido atual ("Andamento do pedido"). Ausente em retratos antigos e antes do primeiro pedido
   busy: number            // agentes trabalhando agora
   waiting: number         // agentes aguardando aprovação do usuário
   tokens: number          // tokens do chat até agora (soma dos agentes) = entrada nova + gravação de cache + saída
@@ -56,6 +60,34 @@ type Snapshot = {
   daily: { date: string; roles: { role: string; tasks: number; ms: number; tokens: number; tokIn?: number; tokOut?: number; tokCache?: number; byModel?: Record<string, number> }[] }  // tokIn/tokOut/tokCache: mesma divisão de `tokens`; ausentes em retratos antigos; byModel (0.8.0): tokens do papel no dia por modelo, ausente em dias gravados antes (a coluna "Modelos" mostra "–"); resumo do dia deste chat; date = YYYY-MM-DD (dia gravado pelo plugin); a página compara com o "hoje" no fuso do navegador
 }
 ```
+
+```ts
+// Áreas para a página sobrepor ao <img> (destaque ao passar o mouse). `row` casa com `order.rows[].key`.
+type Spots = { w: number; h: number; list: { row: string; x: number; y: number; w: number; h: number }[] }
+
+type OrderView = {
+  start: number           // ms epoch: começo do pedido
+  cut: number             // tarefas de mesa mais antigas que ficaram de fora (limite de 80 por pedido, contando os turnos do líder); 0 = nenhuma. Não entram nas contas, só no aviso
+  rows: {                 // uma linha por mesa que trabalhou no pedido; Tech Lead primeiro, depois a ordem da equipe, depois os temporários
+    key: string           // 'lead' ou '<id do papel>#<número>', ex.: 'dev-backend#2'
+    title: string         // "Tech Lead", "Dev Backend 2"
+    model: string         // modelo da tarefa mais recente
+    lead: boolean
+    tasks: {              // em ordem de início
+      label: string       // a tarefa recebida, sem o "Papel: "; '' no Tech Lead (o texto do pedido não sai do PC)
+      model: string       // "Opus" | "Sonnet" | "Haiku" | "Fable" | "": dá a cor da barra
+      start: number       // ms epoch
+      end: number         // ms epoch; 0 = em curso
+      tokens: number      // entrada + saída; 0 até o fim do turno
+      waits: [number, number][]  // trechos aguardando o usuário; fim 0 = aberto
+      away?: [number, number][]  // só no Tech Lead: parado à espera das mesas; fim 0 = aberto
+      aborted?: boolean   // interrompida
+    }[]
+  }[]
+}
+```
+
+Regras do pedido: ele começa numa mensagem do usuário quando nenhuma mesa está trabalhando, atravessa os turnos seguintes do Tech Lead (aviso de agente que terminou, continuação) e fica na tela até o próximo. Fim do eixo do tempo: agora, se alguma tarefa tem `end` 0; senão, o maior `end`. Num chat encerrado ou sem sinal, use `updatedAt` no lugar de "agora".
 
 Configuração do painel (gravada pelo servidor, lida pelo plugin para mostrar o link):
 
